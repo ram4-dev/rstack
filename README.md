@@ -40,8 +40,7 @@ flowchart TD
   L -- no --> IM
   L -- sí --> R
   OK -- sí --> PR["PR · formato Opening a PR<br/>Why … Verification"]
-  PR --> M{"OK del dueño"}
-  M --> MG([Merge según el perfil])
+  PR --> MG([Merge según el perfil<br/>la cola corre el CI requerido])
   classDef ps stroke:#16a34a,stroke-width:2px
   classDef ask stroke:#f59e0b,stroke-width:2px
   class S,PT ps
