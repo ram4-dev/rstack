@@ -8,6 +8,7 @@ Nuestro flujo de issues, encima de [pstack](../pstack/) de poteto. pstack aporta
 | [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue por etapas: research, diseño, specs, implementación, review, tests y PR. |
 | [`/rstack:rpi-research-design`](skills/rpi-research-design/SKILL.md) | Research y discusión de diseño al estilo HumanLayer. |
 | [`rstack:factory-*`](agents/) | Los subagentes de cada etapa del worker. |
+| [`factory/`](factory/README.md) | `issue-factory`: en una VM, convierte issues con `agent:ready` de uno o varios repos en threads de T3 Code que corren el worker. |
 
 ## Flujo
 

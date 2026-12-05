@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+// Turns GitHub issues labeled `agent:ready` into T3 Code threads on this machine, for every repository in its config.
+// See README.md next to this file. Commands: run, install, add, list.
+import {execFileSync} from 'node:child_process';
+import {copyFileSync,existsSync,mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs';
+import {basename,dirname,join} from 'node:path';
+import {homedir,platform} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {STATES,branchName,complexity,key,migrateState,normalizeConfig,recover,running,startPrompt,toStart} from './plan.mjs';
+
+const home=homedir();
+const configFile=process.env.FACTORY_CONFIG??join(home,'.config/issue-factory/config.json');
+const stateFile=join(process.env.FACTORY_STATE??join(home,'.local/state/issue-factory'),'state.json');
+const target=join(home,'.local/share/issue-factory');
+const dry=process.env.DRY_RUN==='1';
+const MARKETPLACE={source:'ram4-dev/pstack',name:'cursor-plugins'};
+
+const run=(command,args,options={})=>execFileSync(command,args,{encoding:'utf8',maxBuffer:64<<20,timeout:180_000,...options});
+const act=(command,args,options)=>{if(dry){console.log('[dry]',command,args.join(' '));return '';}return run(command,args,options);};
+const works=(command,args)=>{try{run(command,args,{stdio:['ignore','pipe','pipe']});return true;}catch{return false;}};
+const readJSON=(file,fallback)=>existsSync(file)?JSON.parse(readFileSync(file,'utf8')):fallback;
+const writeJSON=(file,value)=>{mkdirSync(dirname(file),{recursive:true});writeFileSync(file+'.tmp',JSON.stringify(value,null,1)+'\n');renameSync(file+'.tmp',file);};
+const labels=issue=>issue.labels.map(label=>label.name);
+
+// ---------- run: one pass over every configured repository ----------
+
+function dispatch(){
+ const config=normalizeConfig(readJSON(configFile,{}));
+ if(!config.repos.length){console.log(`No repositories in ${configFile}. Add one with: issue-factory add owner/name`);return;}
+ const loaded=migrateState(readJSON(stateFile,{}),config.repos),state=loaded.state;
+ const save=()=>{if(!dry)writeJSON(stateFile,state);};
+ if(loaded.migrated){console.log(`State: ${loaded.migrated} entries moved under ${config.repos[0].repo}`);save();}
+ const show=id=>{try{return JSON.parse(run('t3',['thread','show',id,'--messages','1','--json'])).thread;}catch(error){if(/not.?found|no longer available/i.test(`${error.stderr??''}${error.stdout??''}`))return undefined;throw error;}};
+
+ // Read everything first: the machine-wide worker limit counts every repository.
+ const listed=[];
+ for(const repo of config.repos){
+  try{listed.push({repo,issues:JSON.parse(run('gh',['issue','list','-R',repo.repo,'--state','open','--limit','200','--json','number,title,body,author,labels']))});}
+  catch(error){console.error(`${repo.repo}: cannot list issues: ${error.message}`);}
+ }
+ let free=config.maxWorkers-listed.reduce((sum,{issues})=>sum+running(issues),0);
+
+ for(const {repo,issues} of listed){
+  const tag=number=>`${repo.repo}#${number}`;
+  const gh=(...args)=>act('gh',[...args,'-R',repo.repo]);
+  const edit=(number,add,remove)=>gh('issue','edit',String(number),'--add-label',add,'--remove-label',remove);
+  const comment=(number,body)=>gh('issue','comment',String(number),'--body',body);
+  try{
+   // 1. Threads that stopped halfway (sandbox paused, provider error) go on from their artifacts.
+   for(const issue of issues.filter(issue=>labels(issue).includes('agent:running'))){
+    const entry=state[key(repo.repo,issue.number)],thread=entry&&show(entry.thread);
+    const next=recover(thread?.status,{retries:entry?.retries??0,idleMs:thread?Date.now()-Date.parse(thread.updatedAt):0});
+    if(next==='continue'){
+     console.log(`${tag(issue.number)}: thread is ${thread.status}, continuing`);
+     entry.retries=(entry.retries??0)+1;save();
+     act('t3',['thread','send',entry.thread,'-'],{input:`Tu turno terminó y el issue #${issue.number} sigue en agent:running. Retomá la skill ${repo.skill} desde el primer paso sin terminar, según los artefactos en .humanlayer/tasks/ y el estado de git. Si ya abriste la PR, completá el cambio de labels.`});
+    }
+    if(next==='fail'){
+     console.log(`${tag(issue.number)}: giving up`);
+     edit(issue.number,'agent:failed','agent:running');
+     comment(issue.number,thread?`El thread terminó ${entry.retries} veces sin completar el flujo: ${thread.link}`:'No encuentro el thread de este issue en la máquina de los agentes. Para empezar de nuevo, sacá `agent:failed` y poné `agent:ready`.');
+    }
+   }
+
+   // 2. Start what is ready, within this repository's limit and the machine's.
+   const closed=number=>{const found=JSON.parse(run('gh',['issue','view',String(number),'-R',repo.repo,'--json','state,stateReason']));return found.state==='CLOSED'&&found.stateReason==='COMPLETED';};
+   const ready=toStart(issues,{owner:repo.owner,max:Math.min(repo.maxWorkers,running(issues)+Math.max(0,free)),closed,models:repo.models});
+   if(ready.length)act('git',['-C',repo.path,'fetch','--quiet','origin',repo.base]);
+   for(const issue of ready){
+    const level=complexity(issue,repo.models),{provider='claudeAgent',model,effort}=repo.models[level];
+    const branch=branchName(issue);
+    console.log(`${tag(issue.number)}: starting with ${model} (${level})`);
+    // The label goes first: if this process dies here, the issue ends in agent:failed instead of starting twice.
+    edit(issue.number,'agent:running','agent:ready');
+    free--;
+    delete state[key(repo.repo,issue.number)];save();
+    try{
+     const args=['thread','start',repo.path,'-','--title',`#${issue.number} ${issue.title}`.slice(0,120),'--provider',provider,'--model',model];
+     if(effort)args.push('--option',`effort=${effort}`);
+     args.push('--worktree',`origin/${repo.base}`,'--branch',branch,'--json');
+     const output=act('t3',args,{input:startPrompt(repo,issue,level)});
+     if(dry)continue;
+     const started=JSON.parse(output),thread=started.threadId??started.id??started.thread?.threadId;
+     if(!thread)throw new Error('t3 returned no thread id');
+     state[key(repo.repo,issue.number)]={thread,branch,retries:0};save();
+     comment(issue.number,`Lo tomó un agente (${model}, rama \`${branch}\`): ${show(thread)?.link??thread}`);
+    }catch(error){
+     // Without a saved thread it is safe to try again only by hand.
+     console.error(`${tag(issue.number)}: ${error.message}`);
+     if(!state[key(repo.repo,issue.number)]){edit(issue.number,'agent:failed','agent:running');comment(issue.number,'No se pudo crear el thread de T3 Code. Revisá `journalctl --user -u issue-factory` en la máquina de los agentes.');}
+    }
+   }
+
+   // 3. Closed issues free their checkout. git refuses to remove one with uncommitted work.
+   const open=new Set(issues.map(issue=>issue.number));
+   for(const [name,entry] of Object.entries(state)){
+    if(!name.startsWith(`${repo.repo}#`)||open.has(Number(name.slice(repo.repo.length+1)))||entry.kept)continue;
+    const thread=show(entry.thread);
+    if(thread&&recover(thread.status,{retries:0,idleMs:Date.now()-Date.parse(thread.updatedAt)})==='wait')continue;
+    const listing=run('git',['-C',repo.path,'worktree','list','--porcelain']).split('\n\n').find(block=>block.includes(`branch refs/heads/${entry.branch}\n`)||block.endsWith(`branch refs/heads/${entry.branch}`));
+    const path=listing?.match(/^worktree (.+)$/m)?.[1];
+    try{if(path&&path!==repo.path)act('git',['-C',repo.path,'worktree','remove',path]);if(!dry){delete state[name];save();}console.log(`${name}: closed, checkout removed`);}
+    catch{console.error(`${name}: ${path} has uncommitted work, keeping it`);entry.kept=true;save();}
+   }
+  }catch(error){console.error(`${repo.repo}: ${error.message}`);process.exitCode=1;}
+ }
+}
+
+// ---------- install: once per machine, and again to update ----------
+
+function install(){
+ const missing=[['node',['--version']],['git',['--version']],['gh',['auth','status']],['t3',['--version']],['claude',['--version']]].filter(([command,args])=>!works(command,args)).map(([command])=>command);
+ if(missing.length){console.error(`Missing or not signed in: ${missing.join(', ')}. Install them and sign in to gh and claude, then run install again.`);process.exit(1);}
+
+ // The threads load the issue-worker skill from the rstack plugin.
+ const plugins=run('claude',['plugin','list']);
+ if(!/rstack@/.test(plugins)){
+  console.log('Installing the rstack plugin for Claude Code');
+  if(!run('claude',['plugin','marketplace','list']).includes(MARKETPLACE.name))run('claude',['plugin','marketplace','add',MARKETPLACE.source],{stdio:'inherit'});
+  run('claude',['plugin','install',`rstack@${MARKETPLACE.name}`],{stdio:'inherit'});
+ }else{
+  console.log('Updating the rstack plugin');
+  works('claude',['plugin','marketplace','update',MARKETPLACE.name]);
+  works('claude',['plugin','update',`rstack@${MARKETPLACE.name}`]);
+ }
+
+ const here=dirname(fileURLToPath(import.meta.url));
+ mkdirSync(target,{recursive:true});
+ if(here!==target)for(const file of ['plan.mjs','issue-factory.mjs'])copyFileSync(join(here,file),join(target,file));
+ if(!existsSync(configFile)){writeJSON(configFile,{maxWorkers:2,repos:[]});console.log(`Created ${configFile}`);}
+
+ if(platform()!=='linux'){console.log(`Copied to ${target}. No systemd here: run "node ${target}/issue-factory.mjs run" every minute with your own scheduler.`);return;}
+ const units=join(home,'.config/systemd/user'),node=process.execPath;
+ mkdirSync(units,{recursive:true});
+ writeFileSync(join(units,'issue-factory.service'),`[Unit]
+Description=Start T3 Code agents for GitHub issues
+After=t3code.service
+[Service]
+Type=oneshot
+Environment=PATH=${dirname(node)}:${home}/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=T3CODE_HOME=${process.env.T3CODE_HOME??join(home,'.t3')}
+ExecStart=${node} ${target}/issue-factory.mjs run
+TimeoutStartSec=15min
+`);
+ writeFileSync(join(units,'issue-factory.timer'),`[Unit]
+Description=Look for GitHub issues every minute
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+[Install]
+WantedBy=timers.target
+`);
+ run('systemctl',['--user','daemon-reload']);
+ if(!works('sh',['-c','loginctl show-user "$USER" -p Linger | grep -q yes']))console.log('Warning: linger is off, so the timer stops when you log out. Fix: sudo loginctl enable-linger "$USER"');
+ console.log(`Installed in ${target}.
+Add a repository: node ${target}/issue-factory.mjs add owner/name
+Try a pass:       DRY_RUN=1 node ${target}/issue-factory.mjs run
+Start:            systemctl --user enable --now issue-factory.timer`);
+}
+
+// ---------- add: once per repository ----------
+
+function flags(args){
+ const found={_:[]};
+ for(let i=0;i<args.length;i++){
+  if(!args[i].startsWith('--')){found._.push(args[i]);continue;}
+  const [name,inline]=args[i].slice(2).split('=',2);
+  found[name]=inline??args[++i];
+ }
+ return found;
+}
+
+function add(args){
+ const options=flags(args),repo=options._[0];
+ if(!/^[\w.-]+\/[\w.-]+$/.test(repo??'')){console.error('Usage: issue-factory add owner/name [--path dir] [--owner login] [--max n] [--base main] [--skill rstack:issue-worker]');process.exit(1);}
+ const raw=readJSON(configFile,{maxWorkers:2,repos:[]});
+ const previous=(raw.repos??[]).find(entry=>entry.repo===repo)??{};
+ const path=options.path??previous.path??join(process.env.FACTORY_PROJECTS??join(home,'projects'),basename(repo));
+ const owner=options.owner??previous.owner??run('gh',['api','user','--jq','.login']).trim();
+ const entry={...previous,repo,path,owner};
+ if(options.max)entry.maxWorkers=Number(options.max);
+ if(options.base)entry.base=options.base;
+ if(options.skill)entry.skill=options.skill;
+
+ if(!existsSync(path)){console.log(`Cloning ${repo} into ${path}`);mkdirSync(dirname(path),{recursive:true});run('gh',['repo','clone',repo,path],{stdio:'inherit'});}
+ const origin=run('git',['-C',path,'remote','get-url','origin']).trim();
+ if(!origin.toLowerCase().replace(/\.git$/,'').endsWith(repo.toLowerCase())){console.error(`${path} has origin ${origin}, not ${repo}`);process.exit(1);}
+ if(!works('t3',['project','add',path]))console.log(`t3 project add ${path} failed; it may already be a project`);
+
+ // The same entry with defaults filled in, so a bad value fails before anything is written.
+ const repos=[...(raw.repos??[]).filter(other=>other.repo!==repo),entry];
+ const config=normalizeConfig({...raw,repos}),normalized=config.repos.find(other=>other.repo===repo);
+ console.log('Creating labels');
+ const describe=level=>{const {model,effort}=normalized.models[level];return `El agente coordina con ${model}${effort?` (esfuerzo ${effort})`:''}`;};
+ const label=(name,color,description)=>run('gh',['label','create',name,'-R',repo,'--color',color,'--description',description,'--force']);
+ const colors=['c2e0c6','fbca04','d93f0b','b60205','5319e7'];
+ Object.keys(normalized.models).forEach((level,index)=>label(level,colors[index%colors.length],describe(level)));
+ const state={'agent:ready':['0e8a16','Un agente lo toma en cuanto haya lugar'],'agent:running':['1d76db','Un agente está trabajando'],'agent:question':['d876e3','El agente espera una respuesta de diseño'],'agent:review':['5319e7','PR lista para que la pruebe el dueño'],'agent:failed':['b60205','El agente no pudo terminar']};
+ for(const name of STATES)label(name,...state[name]);
+
+ run('git',['-C',path,'fetch','--quiet','origin',normalized.base]);
+ let guide='';
+ try{guide=run('git',['-C',path,'show',`origin/${normalized.base}:docs/issue-workflow.md`],{stdio:['ignore','pipe','ignore']});}catch{}
+ if(!/^## Perfil rstack/m.test(guide))console.log(`Warning: origin/${normalized.base} has no "## Perfil rstack" in docs/issue-workflow.md. The worker will use the defaults in rstack/skills/issue-worker/perfil.md.`);
+
+ // What the repository needs from the machine once (hosts entries, system packages). It may ask for sudo.
+ const setup=join(path,'.rstack/machine-setup.sh');
+ if(existsSync(setup)){console.log(`Running ${setup}`);run('bash',[setup],{cwd:path,stdio:'inherit'});}
+
+ writeJSON(configFile,{...raw,repos});
+ console.log(`${repo} → ${path}, issues by ${owner}. Saved in ${configFile}.`);
+}
+
+// ---------- list ----------
+
+function list(){
+ const config=normalizeConfig(readJSON(configFile,{})),state=readJSON(stateFile,{});
+ console.log(`${configFile}: up to ${config.maxWorkers} agents on this machine`);
+ for(const repo of config.repos){
+  console.log(`\n${repo.repo}  ${repo.path}  owner ${repo.owner}  max ${repo.maxWorkers}  base ${repo.base}  skill ${repo.skill}`);
+  for(const [name,entry] of Object.entries(state))if(name.startsWith(`${repo.repo}#`))console.log(`  ${name.slice(repo.repo.length)}  ${entry.branch}  ${entry.thread}${entry.kept?'  (kept: uncommitted work)':''}`);
+ }
+}
+
+const [command,...rest]=process.argv.slice(2);
+const commands={run:dispatch,install,add:()=>add(rest),list};
+if(!commands[command]){console.log('Usage: issue-factory <run|install|add|list>. See README.md next to this file.');process.exit(command?1:0);}
+commands[command]();
