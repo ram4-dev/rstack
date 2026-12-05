@@ -15,7 +15,7 @@ Necesita Node 20 o más nuevo, git, `gh` con sesión iniciada, el CLI `t3` con s
 git clone https://github.com/ram4-dev/pstack && cd pstack
 node rstack/factory/issue-factory.mjs install       # también instala o actualiza el plugin rstack
 issue=~/.local/share/issue-factory/issue-factory.mjs
-node $issue add plotcash/twitch-predict --max 2    # una vez por repo
+node $issue add plotcash/twitch-predict            # una vez por repo
 DRY_RUN=1 node $issue run                          # muestra qué haría, sin tocar nada
 systemctl --user enable --now issue-factory.timer  # arrancar; disable --now para pausar
 journalctl --user -u issue-factory -f              # ver qué hace
@@ -30,7 +30,7 @@ Para actualizar, corré `install` de nuevo desde un checkout actualizado.
 - Avisa si el repo no tiene `## Perfil rstack`.
 - Corre `.rstack/machine-setup.sh` del repo si existe, para lo que necesita una sola vez de la máquina: entradas de `/etc/hosts`, paquetes. Puede pedir sudo.
 
-Opciones: `--owner` (por defecto, el usuario de `gh`), `--max`, `--base` (`main`), `--skill` (`rstack:issue-worker`). Volver a correr `add` actualiza la entrada.
+Opciones: `--owner` (por defecto, el usuario de `gh`), `--max` (`none` lo saca), `--base` (`main`), `--skill` (`rstack:issue-worker`). Volver a correr `add` actualiza la entrada.
 
 ## Config
 
@@ -38,18 +38,17 @@ Opciones: `--owner` (por defecto, el usuario de `gh`), `--max`, `--base` (`main`
 
 ```json
 {
- "maxWorkers": 3,
  "models": {"complexity:high": {"provider": "claudeAgent", "model": "claude-opus-5-5", "effort": "high"}},
  "repos": [
-  {"repo": "plotcash/twitch-predict", "path": "/data/home/projects/twitch-predict", "owner": "ram4-dev", "maxWorkers": 2},
-  {"repo": "ram4-dev/otro", "path": "/data/home/projects/otro", "owner": "ram4-dev", "skill": "issue-worker"}
+  {"repo": "plotcash/twitch-predict", "path": "/data/home/projects/twitch-predict", "owner": "ram4-dev"},
+  {"repo": "ram4-dev/otro", "path": "/data/home/projects/otro", "owner": "ram4-dev", "skill": "issue-worker", "maxWorkers": 2}
  ]
 }
 ```
 
 | Clave | Qué define | Por defecto |
 |---|---|---|
-| `maxWorkers` (raíz) | Agentes a la vez en esta máquina, sumando todos los repos | 2 |
+| `maxWorkers` (raíz) | Agentes a la vez en esta máquina, sumando todos los repos | sin límite |
 | `models` | Label de complejidad → modelo del coordinador. Se puede pisar por repo | `complexity:low` Sonnet medium · `medium` Sonnet high · `high` Opus high |
 | `repo`, `path`, `owner` | Repo, checkout local y única persona cuyos issues son pedidos | obligatorios |
 | `maxWorkers` (repo) | Agentes a la vez en ese repo | el de la raíz |
@@ -59,7 +58,7 @@ Opciones: `--owner` (por defecto, el usuario de `gh`), `--max`, `--base` (`main`
 ## Qué hace en cada pasada
 
 1. **Retoma.** Si un thread con `agent:running` se cortó, le pide que siga desde sus artefactos, hasta 3 veces. Después pone `agent:failed`.
-2. **Arranca.** Toma los issues con `agent:ready` y un solo label de complejidad, escritos por el `owner`, cuyas dependencias (`Depende de: #N` o `Depends on: #N`) estén cerradas como completadas. Arranca los más viejos primero, sin pasar el límite del repo ni el de la máquina.
+2. **Arranca.** Toma los issues con `agent:ready` y un solo label de complejidad, escritos por el `owner`, cuyas dependencias (`Depende de: #N` o `Depends on: #N`) estén cerradas como completadas. Arranca los más viejos primero, sin pasar el límite del repo ni el de la máquina, si los hay.
 3. **Limpia.** Cuando un issue se cierra, borra su worktree, salvo que tenga cambios sin commitear.
 
 El estado queda en `~/.local/state/issue-factory/state.json`, por `owner/name#número`. El estado del dispatcher anterior, que guardaba solo el número, se pasa solo al único repo de la config.

@@ -127,7 +127,7 @@ function install(){
  const here=dirname(fileURLToPath(import.meta.url));
  mkdirSync(target,{recursive:true});
  if(here!==target)for(const file of ['plan.mjs','issue-factory.mjs'])copyFileSync(join(here,file),join(target,file));
- if(!existsSync(configFile)){writeJSON(configFile,{maxWorkers:2,repos:[]});console.log(`Created ${configFile}`);}
+ if(!existsSync(configFile)){writeJSON(configFile,{repos:[]});console.log(`Created ${configFile}`);}
 
  if(platform()!=='linux'){console.log(`Copied to ${target}. No systemd here: run "node ${target}/issue-factory.mjs run" every minute with your own scheduler.`);return;}
  const units=join(home,'.config/systemd/user'),node=process.execPath;
@@ -172,13 +172,14 @@ function flags(args){
 
 function add(args){
  const options=flags(args),repo=options._[0];
- if(!/^[\w.-]+\/[\w.-]+$/.test(repo??'')){console.error('Usage: issue-factory add owner/name [--path dir] [--owner login] [--max n] [--base main] [--skill rstack:issue-worker]');process.exit(1);}
- const raw=readJSON(configFile,{maxWorkers:2,repos:[]});
+ if(!/^[\w.-]+\/[\w.-]+$/.test(repo??'')){console.error('Usage: issue-factory add owner/name [--path dir] [--owner login] [--max n|none] [--base main] [--skill rstack:issue-worker]');process.exit(1);}
+ const raw=readJSON(configFile,{repos:[]});
  const previous=(raw.repos??[]).find(entry=>entry.repo===repo)??{};
  const path=options.path??previous.path??join(process.env.FACTORY_PROJECTS??join(home,'projects'),basename(repo));
  const owner=options.owner??previous.owner??run('gh',['api','user','--jq','.login']).trim();
  const entry={...previous,repo,path,owner};
- if(options.max)entry.maxWorkers=Number(options.max);
+ if(options.max==='none')delete entry.maxWorkers;
+ else if(options.max)entry.maxWorkers=Number(options.max);
  if(options.base)entry.base=options.base;
  if(options.skill)entry.skill=options.skill;
 
@@ -215,9 +216,10 @@ function add(args){
 
 function list(){
  const config=normalizeConfig(readJSON(configFile,{})),state=readJSON(stateFile,{});
- console.log(`${configFile}: up to ${config.maxWorkers} agents on this machine`);
+ const most=n=>n===Infinity?'no limit':`max ${n}`;
+ console.log(`${configFile}: ${most(config.maxWorkers)} on this machine`);
  for(const repo of config.repos){
-  console.log(`\n${repo.repo}  ${repo.path}  owner ${repo.owner}  max ${repo.maxWorkers}  base ${repo.base}  skill ${repo.skill}`);
+  console.log(`\n${repo.repo}  ${repo.path}  owner ${repo.owner}  ${most(repo.maxWorkers)}  base ${repo.base}  skill ${repo.skill}`);
   for(const [name,entry] of Object.entries(state))if(name.startsWith(`${repo.repo}#`))console.log(`  ${name.slice(repo.repo.length)}  ${entry.branch}  ${entry.thread}${entry.kept?'  (kept: uncommitted work)':''}`);
  }
 }

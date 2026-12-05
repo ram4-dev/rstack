@@ -10,6 +10,10 @@ test('only ready issues by the owner with exactly one complexity start, oldest f
  const ready=['agent:ready','complexity:low'];
  assert.deepEqual(numbers(toStart([issue(9,ready),issue(3,ready),issue(1,ready,{author:{login:'stranger'}}),issue(2,['complexity:low']),issue(4,['agent:ready']),issue(5,[...ready,'complexity:high']),issue(6,[...ready,'agent:failed'])],options)),[3,9]);
 });
+test('without a limit every ready issue starts',()=>{
+ const ready=['agent:ready','complexity:low'];
+ assert.deepEqual(numbers(toStart([issue(1,['agent:running']),issue(2,ready),issue(3,ready),issue(4,ready)],{...options,max:Infinity})),[2,3,4]);
+});
 test('running issues use up the worker limit',()=>{
  const ready=['agent:ready','complexity:high'];
  assert.deepEqual(numbers(toStart([issue(1,['agent:running']),issue(2,ready),issue(3,ready)],options)),[2]);
@@ -45,6 +49,10 @@ test('config fills defaults per repository and rejects what points at the wrong 
  assert.deepEqual([first.base,first.skill,first.maxWorkers,first.models['complexity:low'].model,first.models['complexity:high'].model],['main','rstack:issue-worker',3,'x','claude-opus-5-5']);
  assert.deepEqual([second.skill,second.maxWorkers,second.models['complexity:low'].model,second.models['complexity:high'].model],['issue-worker',1,'x','y']);
  assert.deepEqual(normalizeConfig({}).repos,[]);
+ const open=normalizeConfig({repos:[{repo:'a/b',path:'/p/b',owner:'me'},{repo:'c/d',path:'/p/d',owner:'me',maxWorkers:2}]});
+ assert.deepEqual([open.maxWorkers,open.repos[0].maxWorkers,open.repos[1].maxWorkers],[Infinity,Infinity,2]);
+ assert.throws(()=>normalizeConfig({maxWorkers:0}),/positive integer/);
+ assert.throws(()=>normalizeConfig({repos:[{repo:'a/b',path:'/p',owner:'me',maxWorkers:'2'}]}),/positive integer/);
  assert.throws(()=>normalizeConfig({repos:[{repo:'nope',path:'/p',owner:'me'}]}),/owner\/name/);
  assert.throws(()=>normalizeConfig({repos:[{repo:'a/b',path:'rel',owner:'me'}]}),/absolute/);
  assert.throws(()=>normalizeConfig({repos:[{repo:'a/b',path:'/p'}]}),/owner/);

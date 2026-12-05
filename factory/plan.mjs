@@ -44,9 +44,16 @@ export function recover(status,{retries,idleMs},{maxRetries=3,graceMs=10*60_000}
  return retries<maxRetries?'continue':'fail';
 }
 
+// Without maxWorkers there is no limit.
+const limit=(value,where)=>{
+ if(value==null)return Infinity;
+ if(!Number.isInteger(value)||value<1)throw new Error(`${where}: maxWorkers must be a positive integer, or left out for no limit`);
+ return value;
+};
+
 // The config file with defaults filled in. Throws on what would make the dispatcher act on the wrong repository.
 export function normalizeConfig(raw={}){
- const models={...DEFAULT_MODELS,...raw.models};
+ const models={...DEFAULT_MODELS,...raw.models},maxWorkers=limit(raw.maxWorkers,'config');
  const seen=new Set();
  const repos=(raw.repos??[]).map(entry=>{
   if(!/^[\w.-]+\/[\w.-]+$/.test(entry.repo??''))throw new Error(`repo must look like owner/name: ${JSON.stringify(entry.repo)}`);
@@ -54,9 +61,9 @@ export function normalizeConfig(raw={}){
   seen.add(entry.repo);
   if(!entry.path?.startsWith('/'))throw new Error(`${entry.repo}: path must be absolute`);
   if(!entry.owner)throw new Error(`${entry.repo}: owner is required`);
-  return {base:'main',skill:DEFAULT_SKILL,maxWorkers:raw.maxWorkers??2,...entry,models:{...models,...entry.models}};
+  return {base:'main',skill:DEFAULT_SKILL,...entry,maxWorkers:entry.maxWorkers==null?maxWorkers:limit(entry.maxWorkers,entry.repo),models:{...models,...entry.models}};
  });
- return {maxWorkers:raw.maxWorkers??2,models:raw.models??{},repos};
+ return {maxWorkers,models:raw.models??{},repos};
 }
 
 // State is keyed by `owner/name#number`. The single-repo dispatcher keyed it by number alone.
