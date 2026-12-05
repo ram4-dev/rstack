@@ -4,8 +4,7 @@ rstack adapta texto de estos proyectos. Sus licencias siguen aplicando a las par
 
 | Origen | Licencia | Qué adapta rstack |
 |---|---|---|
-| [pstack](https://github.com/cursor/plugins/tree/main/pstack), © 2026 Lauren Tan (poteto) | MIT, texto completo en [`../pstack/LICENSE`](../pstack/LICENSE) | `skills/plan-issues`: el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`. `skills/issue-worker` y `agents/factory-*`: la regla de un dueño por cambio acoplado y la verificación por evidencia. |
-| [HumanLayer](https://github.com/humanlayer/humanlayer), `apps/riptide-rpi-claude-plugin` | Apache-2.0 | `skills/rpi-research-design`: los artefactos research questions → research → design discussion, resumidos y traducidos. |
+| [pstack](https://github.com/cursor/plugins/tree/main/pstack), © 2026 Lauren Tan (poteto) | MIT, texto completo en [`../pstack/LICENSE`](../pstack/LICENSE) | `skills/plan-issues`: el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`. `skills/issue-worker` delega en `poteto-mode` y sus playbooks; `agents/verifier` adapta la regla de veredicto independiente del playbook Shipping y el criterio de bloqueo del playbook Autopilot-full. |
 
 Licencia de pstack, completa:
 

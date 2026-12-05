@@ -72,7 +72,7 @@ function dispatch(){
     if(next==='continue'){
      console.log(`${tag(issue.number)}: thread is ${thread.status}, continuing`);
      entry.retries=(entry.retries??0)+1;save();
-     act('t3',['thread','send',entry.thread,'-'],{input:`Tu turno terminó y el issue #${issue.number} sigue en agent:running. Retomá la skill ${repo.skill} desde el primer paso sin terminar, según los artefactos en .humanlayer/tasks/ y el estado de git. Si ya abriste la PR, completá el cambio de labels.`});
+     act('t3',['thread','send',entry.thread,'-'],{input:`Tu turno terminó y el issue #${issue.number} sigue en agent:running. Retomá la skill ${repo.skill} desde el primer paso sin terminar, según el estado de git, la PR y el rastro de show-me-your-work. Si ya abriste la PR, completá el cambio de labels.`});
     }
     if(next==='fail'){
      console.log(`${tag(issue.number)}: giving up`);

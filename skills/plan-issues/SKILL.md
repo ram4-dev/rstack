@@ -55,7 +55,7 @@ Si el contrato es tan chico que separarlo cuesta más de lo que ahorra, todo va 
 
 - Dos issues que corren a la vez no editan los mismos archivos.
 - Como máximo una migración entre los issues que corran en paralelo: los números chocan.
-- Preferí pocos issues: cada uno paga su research, review y tests.
+- Preferí pocos issues: cada uno paga su propio review adversarial y su verificación.
 
 Si el perfil define `complejidad`, elegí el label con su tabla.
 
@@ -100,4 +100,4 @@ El label de listo puede arrancar el trabajo enseguida. No lo pongas si el usuari
 
 ## 5. Informar
 
-Tabla con número enlazado, complejidad y dependencias, leídas de GitHub (no de tu plan). Debajo, los cuatro puntos del paso 3 y, con más de dos issues, el grafo de dependencias. Si los resuelven agentes, aclarale al usuario dónde le van a llegar las preguntas de diseño (en T3 Code, el thread de cada issue).
+Tabla con número enlazado, complejidad y dependencias, leídas de GitHub (no de tu plan). Debajo, los cuatro puntos del paso 3 y, con más de dos issues, el grafo de dependencias. Si los resuelven agentes, aclarale al usuario dónde le van a llegar las preguntas de producto (en T3 Code, el thread de cada issue, con el label de pregunta) y que cada PR llega con el veredicto de un review adversarial con Opus.

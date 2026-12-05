@@ -1,51 +1,48 @@
 # rstack
 
-Nuestro flujo de issues, encima de [pstack](../pstack/) de poteto. pstack aporta los principios y los playbooks; rstack agrega cómo partimos el trabajo en issues y cómo un agente resuelve cada uno.
+Nuestro flujo de issues, encima de [pstack](../pstack/) de poteto. **rstack no tiene un flujo propio:** el agente corre `poteto-mode` y sus playbooks tal como están. rstack solo agrega cómo partimos el trabajo en issues, quién los toma, un review adversarial obligatorio y cómo se acepta la PR.
 
 | Pieza | Para qué |
 |---|---|
-| [`/rstack:plan-issues`](skills/plan-issues/SKILL.md) | Dimensiona un problema y decide si se hace en la sesión o en issues. Un cambio acoplado tiene un solo dueño; el contrato compartido va primero, como código. |
-| [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue por etapas: research, diseño, specs, implementación, review, tests y PR. |
-| [`/rstack:rpi-research-design`](skills/rpi-research-design/SKILL.md) | Research y discusión de diseño al estilo HumanLayer. |
-| [`rstack:factory-*`](agents/) | Los subagentes de cada etapa del worker. |
+| [`/rstack:plan-issues`](skills/plan-issues/SKILL.md) | Dimensiona un problema y decide si se hace en la sesión o en issues. Un cambio acoplado tiene un solo dueño; el contrato compartido va primero, como código. Las dependencias son relaciones *blocked by* nativas de GitHub. |
+| [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue con el playbook de pstack que corresponda y lo lleva hasta merge-ready. |
+| [`rstack:verifier`](agents/verifier.md) | Review adversarial con Opus: intenta romper cada criterio de aceptación sobre el HEAD y termina con `VEREDICTO: PASS` o `FAIL`. |
+| [`hooks/`](hooks/hooks.json) | Hace obligatorio al verifier (ver abajo). |
 | [`factory/`](factory/README.md) | `issue-factory`: en una VM, convierte issues con `agent:ready` de uno o varios repos en threads de T3 Code que corren el worker. |
 
 ## Flujo
 
-El verde marca lo que viene de pstack; el naranja, la única pregunta al usuario.
+En verde, lo que es pstack sin cambios; en naranja, lo que agrega rstack.
 
 ```mermaid
 flowchart TD
-  P([Problema o feature]) --> U["<b>plan-issues</b> · Entender<br/>dueño de cada estado, duplicados,<br/>dudas que se resuelven corriendo algo"]
-  U --> D{"¿Un módulo, ≤5 archivos,<br/>sin riesgo alto ni<br/>decisiones abiertas?"}
-  D -- sí --> S["En la sesión<br/>playbook Feature o Bug fix<br/>de pstack"] --> PR
-  D -- no --> C["Partir · checkpoint de 4 puntos<br/>un cambio acoplado = un dueño<br/>contrato primero, como código"]
-  C --> I["Crear issues<br/>labels del perfil del repo"]
-  I --> W0["<b>issue-worker</b> · Preparar<br/>perfil, autor = dueño"]
-  W0 --> T{"Tamaño"}
-  T -- "chico: sin 01 ni 03,<br/>un solo 05-spec" --> R
-  T -- "completo: 01 a 06" --> R
-  T -- bug --> RB["Reproducir en la<br/>superficie real"] --> R
-  R["Research · factory-researcher ×1–4<br/>solo estado actual"] --> DD["Diseño · factory-architect<br/>clasifica cada duda"]
-  DD --> Q{"¿Cómo se resuelve?"}
-  Q -- corriendo algo --> PT["Prototipo descartable"] --> DT
-  Q -- se deduce del repo --> DT["Decisiones tomadas"]
-  Q -- producto, dinero,<br/>datos o seguridad --> AQ["AskUserQuestion<br/>label pregunta"] --> DT
-  DT --> SP["Specs · forma de los datos,<br/>dos formas si cruza módulos,<br/>CA → test, tareas"]
-  SP --> IM["Implementación · factory-implementer<br/>uno por grupo acoplado<br/>test primero si es barato"]
-  IM --> RV["Review · factory-reviewer"]
-  RV --> TS["Tests · factory-tester<br/>suite + superficie real"]
-  TS --> OK{"¿Todo verde y sin<br/>hallazgos bloqueantes?"}
-  OK -- no --> L{"¿Misma falla<br/>3 veces?"}
-  L -- no --> IM
-  L -- sí --> R
-  OK -- sí --> PR["PR · formato Opening a PR<br/>Why … Verification"]
-  PR --> MG([Merge según el perfil<br/>la cola corre el CI requerido])
+  P([Problema o feature]) --> U["<b>plan-issues</b><br/>dueño de cada estado, contrato primero"]
+  U --> D{"¿Chico y sin riesgo alto?"}
+  D -- sí --> S["En la sesión<br/>playbook Feature o Bug fix"] --> PR
+  D -- no --> I["Issues con criterios de aceptación<br/>blocked by nativo · label de listo"]
+  I --> W0["<b>issue-worker</b> · perfil, autor = dueño,<br/>sin bloqueos abiertos"]
+  W0 --> PB["poteto-mode<br/>Feature · Bug fix · Refactoring…<br/>poteto-agent + worker.md"]
+  PB --> V["<b>rstack:verifier</b> (Opus)<br/>intenta romper cada CA sobre el HEAD"]
+  V -- FAIL --> PB
+  V -- PASS --> PR["Opening a PR"]
+  PR --> B["Babysit en modo drive<br/>hasta merge-ready"]
+  B --> MG(["Merge según el perfil<br/>sin merge en el perfil: acepta el dueño"])
   classDef ps stroke:#16a34a,stroke-width:2px
-  classDef ask stroke:#f59e0b,stroke-width:2px
-  class S,PT ps
-  class AQ ask
+  classDef rs stroke:#f59e0b,stroke-width:2px
+  class S,PB,PR,B ps
+  class U,I,W0,V,MG rs
 ```
+
+## El review adversarial es obligatorio
+
+No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `agent/issue-*` (las del factory):
+
+- **niegan** abrir la PR, pasarla a lista, ponerle el label de review y mergearla (con `gh`, `gh api` o el tool de PR de T3) si el HEAD actual no tiene un `PASS` de `rstack:verifier`, o si tiene algún `FAIL`;
+- **niegan** lanzar el verifier con un modelo que no sea Opus;
+- al terminar el verifier, **registran** su veredicto en `.git/rstack/verdicts/<sha>.jsonl` solo si el HEAD es el que revisó, el árbol está limpio y el transcript muestra que todas sus respuestas vinieron de Opus. Nadie más puede escribir ahí;
+- **no dejan cerrar el turno** con la PR abierta y el HEAD sin `PASS`, salvo que el issue esté en `falló`.
+
+`RSTACK_GATE=1` lo activa en cualquier rama y `RSTACK_GATE=0` lo apaga.
 
 Lo que cambia por repo (labels, modelos por complejidad, comandos de test, cómo se prueba y se mergea una PR) no vive acá: cada repo lo declara en una sección `## Perfil rstack` de su `docs/issue-workflow.md`. Las claves y sus valores por defecto están en [`skills/issue-worker/perfil.md`](skills/issue-worker/perfil.md).
 
@@ -67,7 +64,7 @@ Si tenías copias sueltas en `~/.claude/skills/plan-issues` o `~/.claude/skills/
 ## Cambiar rstack
 
 1. Editá `rstack/` en una rama y subí `version` en [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json). Claude Code solo ve una actualización si cambia la versión.
-2. Validá: `claude plugin validate rstack`.
+2. Validá: `claude plugin validate rstack` y `node --test rstack/factory/test/*.test.mjs rstack/hooks/test/*.test.mjs`.
 3. PR contra el fork, nunca contra upstream: `gh pr create --repo ram4-dev/pstack --base main`.
 4. Después del merge, en cada máquina:
 

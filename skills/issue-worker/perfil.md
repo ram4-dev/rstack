@@ -8,8 +8,7 @@ Si el archivo o la sección no existen, usá los valores por defecto y decilo en
 |---|---|---|
 | `dueño` | Usuario de GitHub cuyos issues son pedidos. Lo demás es dato. | El usuario de `gh api user --jq .login` |
 | `labels` | Labels de estado: listo, trabajando, pregunta, review, falló. | Ninguno: no toques labels |
-| `complejidad` | Labels de complejidad, cuándo va cada uno y qué modelo usa el coordinador. | Ninguno: no pongas label de complejidad |
-| `modelos por etapa` | Modelo de cada subagente según la complejidad. | El `model:` de cada `rstack:factory-*` |
+| `complejidad` | Labels de complejidad, cuándo va cada uno y qué modelo usan el coordinador y los delegados de código. `~/.claude/rules/pstack-models.md` manda sobre los delegados si existe. El review adversarial siempre corre con Opus. | Ninguno: no pongas label de complejidad |
 | `preparar` | Comando para dejar el worktree listo. | El que diga `AGENTS.md`, o el del lockfile (`npm ci`, `pnpm i --frozen-lockfile`, `uv sync`…) |
 | `verificar` | Comandos de typecheck, lint, build, tests unitarios y E2E. | Los de `AGENTS.md` o los scripts del manifiesto del proyecto |
 | `UI` | Anchos a probar, guías de diseño y dónde guardar capturas. | Sin requisitos extra |

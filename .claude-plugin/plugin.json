@@ -1,13 +1,13 @@
 {
   "name": "rstack",
-  "version": "0.4.0",
-  "description": "Flujo de issues de ram4-dev encima de pstack: dimensionar y partir en issues con un solo dueño por cambio acoplado, research y diseño estilo HumanLayer, y un worker que resuelve cada issue por etapas con subagentes.",
+  "version": "0.5.0",
+  "description": "Flujo de issues de ram4-dev encima de pstack: dimensionar y partir en issues con un solo dueño por cambio acoplado, y un worker que resuelve cada issue con el flujo de pstack y un review adversarial con Opus que un hook hace obligatorio.",
   "author": {
     "name": "ram4-dev"
   },
   "homepage": "https://github.com/ram4-dev/pstack/tree/main/rstack",
   "repository": "https://github.com/ram4-dev/pstack",
   "license": "MIT",
-  "keywords": ["rstack", "pstack", "issues", "workflow", "subagents", "rpi"],
+  "keywords": ["rstack", "pstack", "issues", "workflow", "subagents", "review"],
   "dependencies": ["pstack"]
 }

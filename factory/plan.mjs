@@ -91,4 +91,4 @@ export const branchName=(issue,now=Date.now())=>{
 };
 
 export const startPrompt=({repo,skill},issue,level)=>
- `Resolvé el issue #${issue.number} de ${repo} de punta a punta con la skill ${skill} (cargala con la tool Skill). Complejidad: ${level}. Usá los subagentes que define esa skill y no pidas permiso para pasar de una etapa a otra.`;
+ `Resolvé el issue #${issue.number} de ${repo} de punta a punta con la skill ${skill} (cargala con la tool Skill). Complejidad: ${level}. Esa skill corre el flujo de pstack: no pidas permiso entre pasos.`;
