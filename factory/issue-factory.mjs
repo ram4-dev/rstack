@@ -6,7 +6,7 @@ import {copyFileSync,existsSync,mkdirSync,readFileSync,renameSync,writeFileSync}
 import {basename,dirname,join} from 'node:path';
 import {homedir,platform} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {STATES,branchName,complexity,key,migrateState,normalizeConfig,recover,running,startPrompt,toStart} from './plan.mjs';
+import {STATES,branchName,complexity,key,migrateState,normalizeConfig,onlyTextDependencies,recover,running,startPrompt,toStart} from './plan.mjs';
 
 const home=homedir();
 const configFile=process.env.FACTORY_CONFIG??join(home,'.config/issue-factory/config.json');
@@ -22,6 +22,25 @@ const readJSON=(file,fallback)=>existsSync(file)?JSON.parse(readFileSync(file,'u
 const writeJSON=(file,value)=>{mkdirSync(dirname(file),{recursive:true});writeFileSync(file+'.tmp',JSON.stringify(value,null,1)+'\n');renameSync(file+'.tmp',file);};
 const labels=issue=>issue.labels.map(label=>label.name);
 
+// Open issues with their labels and native "blocked by" relations, oldest first (up to 200, like before).
+const ISSUES_QUERY=`query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$after,orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor}nodes{number title body author{login}labels(first:50){nodes{name}}blockedBy(first:50){nodes{number state stateReason repository{nameWithOwner}}}}}}}`;
+function listIssues(repo){
+ const [owner,name]=repo.split('/'),issues=[];
+ let after=null;
+ do{
+  const args=['api','graphql','-f',`query=${ISSUES_QUERY}`,'-F',`owner=${owner}`,'-F',`name=${name}`];
+  if(after)args.push('-F',`after=${after}`);
+  const page=JSON.parse(run('gh',args)).data.repository.issues;
+  for(const node of page.nodes)issues.push({
+   number:node.number,title:node.title,body:node.body,author:{login:node.author?.login??''},
+   labels:node.labels.nodes,
+   blockedBy:node.blockedBy.nodes.map(blocker=>({number:blocker.number,state:blocker.state,stateReason:blocker.stateReason,repo:blocker.repository.nameWithOwner})),
+  });
+  after=page.pageInfo.hasNextPage?page.pageInfo.endCursor:null;
+ }while(after&&issues.length<200);
+ return issues;
+}
+
 // ---------- run: one pass over every configured repository ----------
 
 function dispatch(){
@@ -35,7 +54,7 @@ function dispatch(){
  // Read everything first: the machine-wide worker limit counts every repository.
  const listed=[];
  for(const repo of config.repos){
-  try{listed.push({repo,issues:JSON.parse(run('gh',['issue','list','-R',repo.repo,'--state','open','--limit','200','--json','number,title,body,author,labels']))});}
+  try{listed.push({repo,issues:listIssues(repo.repo)});}
   catch(error){console.error(`${repo.repo}: cannot list issues: ${error.message}`);}
  }
  let free=config.maxWorkers-listed.reduce((sum,{issues})=>sum+running(issues),0);
@@ -63,6 +82,7 @@ function dispatch(){
    }
 
    // 2. Start what is ready, within this repository's limit and the machine's.
+   for(const issue of issues.filter(onlyTextDependencies))console.log(`${tag(issue.number)}: dependencies only as text ("Depende de"); add them as native \"blocked by\" relations`);
    const closed=number=>{const found=JSON.parse(run('gh',['issue','view',String(number),'-R',repo.repo,'--json','state,stateReason']));return found.state==='CLOSED'&&found.stateReason==='COMPLETED';};
    const ready=toStart(issues,{owner:repo.owner,max:Math.min(repo.maxWorkers,running(issues)+Math.max(0,free)),closed,models:repo.models});
    if(ready.length)act('git',['-C',repo.path,'fetch','--quiet','origin',repo.base]);

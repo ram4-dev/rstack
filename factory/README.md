@@ -58,7 +58,7 @@ Opciones: `--owner` (por defecto, el usuario de `gh`), `--max` (`none` lo saca),
 ## Qué hace en cada pasada
 
 1. **Retoma.** Si un thread con `agent:running` se cortó, le pide que siga desde sus artefactos, hasta 3 veces. Después pone `agent:failed`.
-2. **Arranca.** Toma los issues con `agent:ready` y un solo label de complejidad, escritos por el `owner`, cuyas dependencias (`Depende de: #N` o `Depends on: #N`) estén cerradas como completadas. Arranca los más viejos primero, sin pasar el límite del repo ni el de la máquina, si los hay.
+2. **Arranca.** Toma los issues con `agent:ready` y un solo label de complejidad, escritos por el `owner`, cuyos bloqueos nativos de GitHub (*blocked by*) estén cerrados como completados. La línea de texto `Depende de: #N` se sigue respetando para issues viejos, pero el dispatcher avisa en el log para pasarla a la relación nativa. Arranca los más viejos primero, sin pasar el límite del repo ni el de la máquina, si los hay.
 3. **Limpia.** Cuando un issue se cierra, borra su worktree, salvo que tenga cambios sin commitear.
 
 El estado queda en `~/.local/state/issue-factory/state.json`, por `owner/name#número`. El estado del dispatcher anterior, que guardaba solo el número, se pasa solo al único repo de la config.

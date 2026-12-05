@@ -36,7 +36,7 @@ Antes de crear, escribí estos cuatro puntos. Van en el informe. Si uno no aplic
 
 ### Contrato primero, como código
 
-Si dos issues dependen de una interfaz común, el contrato es un issue previo que entrega **código**, no un documento: tipos, firmas y tests que fijan sus reglas. Los demás llevan `Depende de: #N` y arrancan cuando se mergea. Sus criterios de aceptación exigen:
+Si dos issues dependen de una interfaz común, el contrato es un issue previo que entrega **código**, no un documento: tipos, firmas y tests que fijan sus reglas. Los demás quedan bloqueados por ese issue con la relación nativa de GitHub (*blocked by*) y arrancan cuando se cierra como completado. Sus criterios de aceptación exigen:
 
 - estados como uniones de tipos, nunca un `string` suelto ni booleanos combinados;
 - los errores y los casos en que no hace nada, como parte del valor de retorno;
@@ -78,11 +78,21 @@ Rutas que le pertenecen a este issue y el estado del que es dueño. Lo que no de
 
 ## Contexto
 Enlaces, archivo:línea, decisiones que el usuario ya tomó.
-
-Depende de: #12, #13   (o "ninguno")
 ```
 
-`gh issue create --title "..." --body-file <archivo>`, más `--label` con la complejidad y el label de listo del perfil, si los define.
+Las dependencias no van en el cuerpo: se cargan como relación nativa de GitHub, que es lo que lee el dispatcher y lo que muestra la interfaz.
+
+1. `gh issue create --title "..." --body-file <archivo>`, más `--label` con la complejidad. Todavía sin el label de listo.
+2. Por cada dependencia, la relación *blocked by* (`issue_id` es el id interno del issue que bloquea, no su número):
+
+   ```sh
+   gh api -X POST repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by \
+     -F issue_id=$(gh api repos/<owner>/<repo>/issues/<bloqueante> -q .id)
+   ```
+
+   Para un issue de otro repo, usá el id de ese issue: la relación cruza repos.
+3. Verificá que quedaron todas: `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -q '.[].number'`.
+4. Recién entonces el label de listo del perfil, si lo define. Al revés, el dispatcher podría arrancar un issue antes de que exista su bloqueo.
 
 **Si el repo es público** (`gh repo view --json visibility`): nada de secretos, datos de usuarios, IPs ni detalles explotables de una vulnerabilidad abierta. Un problema de seguridad explotable se resuelve en la sesión, no en un issue.
 
@@ -90,4 +100,4 @@ El label de listo puede arrancar el trabajo enseguida. No lo pongas si el usuari
 
 ## 5. Informar
 
-Tabla con número enlazado, complejidad y dependencias. Debajo, los cuatro puntos del paso 3 y, con más de dos issues, el grafo de dependencias. Si los resuelven agentes, aclarale al usuario dónde le van a llegar las preguntas de diseño (en T3 Code, el thread de cada issue).
+Tabla con número enlazado, complejidad y dependencias, leídas de GitHub (no de tu plan). Debajo, los cuatro puntos del paso 3 y, con más de dos issues, el grafo de dependencias. Si los resuelven agentes, aclarale al usuario dónde le van a llegar las preguntas de diseño (en T3 Code, el thread de cada issue).

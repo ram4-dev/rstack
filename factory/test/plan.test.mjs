@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {branchName,complexity,dependencies,migrateState,normalizeConfig,recover,startPrompt,toStart} from '../plan.mjs';
+import {branchName,complexity,dependencies,migrateState,normalizeConfig,onlyTextDependencies,recover,startPrompt,toStart} from '../plan.mjs';
 
 const issue=(number,labels,extra={})=>({number,title:'t',body:'',author:{login:'me'},labels:labels.map(name=>({name})),...extra});
 const options={owner:'me',max:2,closed:()=>true};
@@ -23,6 +23,21 @@ test('a repository can define its own complexity labels',()=>{
  const models={'size:s':{model:'m'}};
  assert.deepEqual(numbers(toStart([issue(1,['agent:ready','size:s']),issue(2,['agent:ready','complexity:low'])],{...options,models})),[1]);
  assert.equal(complexity(issue(1,['size:s']),models),'size:s');
+});
+test('an issue waits for its native blockers to be closed as completed',()=>{
+ const ready=['agent:ready','complexity:low'];
+ const blocked=state=>issue(5,ready,{blockedBy:[{number:1,state:'CLOSED',stateReason:'COMPLETED'},{number:3,...state}]});
+ assert.deepEqual(toStart([blocked({state:'OPEN',stateReason:null})],options),[]);
+ assert.deepEqual(toStart([blocked({state:'CLOSED',stateReason:'NOT_PLANNED'})],options),[]);
+ assert.deepEqual(numbers(toStart([blocked({state:'CLOSED',stateReason:'COMPLETED'})],options)),[5]);
+ assert.deepEqual(numbers(toStart([issue(6,ready,{blockedBy:[]})],options)),[6]);
+});
+test('text dependencies are legacy: still honored, and flagged when there is no native relation',()=>{
+ const ready=['agent:ready','complexity:low'];
+ assert.equal(onlyTextDependencies(issue(5,ready,{body:'Depende de: #4'})),true);
+ assert.equal(onlyTextDependencies(issue(5,ready,{body:'Depende de: #4',blockedBy:[{number:4,state:'OPEN'}]})),false);
+ assert.equal(onlyTextDependencies(issue(5,ready,{body:'Depende de: ninguno'})),false);
+ assert.deepEqual(toStart([issue(5,ready,{body:'Depende de: #4',blockedBy:[{number:4,state:'CLOSED',stateReason:'COMPLETED'}]})],{...options,closed:()=>false}),[]);
 });
 test('an issue waits for its dependencies',()=>{
  assert.deepEqual(dependencies('Contexto #1\n**Depende de:** #12, #13\nDepends on: #14'),[12,13,14]);

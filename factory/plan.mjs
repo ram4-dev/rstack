@@ -15,22 +15,30 @@ export function complexity(issue,models=DEFAULT_MODELS){
  return found.length===1?found[0]:null;
 }
 
-// "Depende de: #12, #13" (or "Depends on:") on a line of its own.
+// Native GitHub dependencies ("blocked by"): each blocker comes with its state, so no extra lookup is needed.
+// An issue may start only when every blocker was closed as completed. A blocker closed as "not planned" still blocks.
+export const blockers=issue=>issue.blockedBy??[];
+const completed=blocker=>blocker.state==='CLOSED'&&blocker.stateReason==='COMPLETED';
+
+// Legacy: "Depende de: #12, #13" (or "Depends on:") on a line of its own. Still honored so older issues do not start
+// early, but new issues use the native relation. The dispatcher warns when an issue has only the text.
 export function dependencies(body){
  const found=new Set();
  for(const [,list] of (body??'').matchAll(/^[ \t>*_-]*(?:depende de|depends on)[*_]*:[*_]*(.*)$/gim))for(const [,number] of list.matchAll(/#(\d+)/g))found.add(Number(number));
  return [...found];
 }
+export const onlyTextDependencies=issue=>dependencies(issue.body).length>0&&blockers(issue).length===0;
+export const unblocked=(issue,closed)=>blockers(issue).every(completed)&&dependencies(issue.body).every(closed);
 
 export const running=issues=>issues.filter(issue=>names(issue).includes('agent:running')).length;
 
-// Issues to start now, oldest first. `max` is how many may run at once; `closed` tells whether a dependency was completed.
+// Issues to start now, oldest first. `max` is how many may run at once; `closed` tells whether a legacy text dependency was completed.
 export function toStart(issues,{owner,max,closed,models=DEFAULT_MODELS}){
  return issues
   .filter(issue=>names(issue).includes('agent:ready')&&!STATES.slice(1).some(state=>names(issue).includes(state)))
   // A public repository takes issues from anyone: only the owner's text is a request.
   .filter(issue=>issue.author.login===owner)
-  .filter(issue=>complexity(issue,models)&&dependencies(issue.body).every(closed))
+  .filter(issue=>complexity(issue,models)&&unblocked(issue,closed))
   .sort((a,b)=>a.number-b.number)
   .slice(0,Math.max(0,max-running(issues)));
 }

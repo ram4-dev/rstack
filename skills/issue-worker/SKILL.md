@@ -44,7 +44,7 @@ Antes de la etapa 1, clasificá el issue. Escribí lo justo para que un agente n
 
 Carpeta: `.humanlayer/tasks/issue-<N>-<slug>/`. Al terminar cada etapa, actualizá `07-progreso.md` (etapa, resultado, próximo paso; máximo 40 líneas) y commiteá.
 
-0. **Preparar.** `gh issue view <N> --json title,body,author,labels`. Verificá que el autor sea el `dueño`. Guardá el pedido en `ticket.md`. Corré `preparar` del perfil.
+0. **Preparar.** `gh issue view <N> --json title,body,author,labels`. Verificá que el autor sea el `dueño`. Verificá que no tenga bloqueos abiertos: `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -q '.[] | select(.state != "closed" or .state_reason != "completed") | .number'` tiene que salir vacío. Si no, no arranques: comentá qué issue lo bloquea y devolvé el label de listo. Guardá el pedido en `ticket.md`. Corré `preparar` del perfil.
 1. **Research.** Cargá la skill `rstack:rpi-research-design` y seguí sus artefactos 01 y 02 (en un issue chico, solo 02). Repartí las preguntas por área entre 1 (issue chico) y 4 investigadores en paralelo; incluí la documentación de librerías y las skills del repo que correspondan. Sintetizá vos `02-research-*.md`.
 2. **Diseño.** `rstack:factory-architect` en modo discusión.
    - El architect clasifica cada duda como indica `rpi-research-design`: lo que se resuelve con un prototipo o se deduce del repo, lo decide y lo anota. Solo quedan abiertas las decisiones de producto o de dinero, datos, permisos o seguridad.
