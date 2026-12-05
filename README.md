@@ -9,6 +9,44 @@ Nuestro flujo de issues, encima de [pstack](../pstack/) de poteto. pstack aporta
 | [`/rstack:rpi-research-design`](skills/rpi-research-design/SKILL.md) | Research y discusión de diseño al estilo HumanLayer. |
 | [`rstack:factory-*`](agents/) | Los subagentes de cada etapa del worker. |
 
+## Flujo
+
+El verde marca lo que viene de pstack; el naranja, la única pregunta al usuario.
+
+```mermaid
+flowchart TD
+  P([Problema o feature]) --> U["<b>plan-issues</b> · Entender<br/>dueño de cada estado, duplicados,<br/>dudas que se resuelven corriendo algo"]
+  U --> D{"¿Un módulo, ≤5 archivos,<br/>sin riesgo alto ni<br/>decisiones abiertas?"}
+  D -- sí --> S["En la sesión<br/>playbook Feature o Bug fix<br/>de pstack"] --> PR
+  D -- no --> C["Partir · checkpoint de 4 puntos<br/>un cambio acoplado = un dueño<br/>contrato primero, como código"]
+  C --> I["Crear issues<br/>labels del perfil del repo"]
+  I --> W0["<b>issue-worker</b> · Preparar<br/>perfil, autor = dueño"]
+  W0 --> T{"Tamaño"}
+  T -- "chico: sin 01 ni 03,<br/>un solo 05-spec" --> R
+  T -- "completo: 01 a 06" --> R
+  T -- bug --> RB["Reproducir en la<br/>superficie real"] --> R
+  R["Research · factory-researcher ×1–4<br/>solo estado actual"] --> DD["Diseño · factory-architect<br/>clasifica cada duda"]
+  DD --> Q{"¿Cómo se resuelve?"}
+  Q -- corriendo algo --> PT["Prototipo descartable"] --> DT
+  Q -- se deduce del repo --> DT["Decisiones tomadas"]
+  Q -- producto, dinero,<br/>datos o seguridad --> AQ["AskUserQuestion<br/>label pregunta"] --> DT
+  DT --> SP["Specs · forma de los datos,<br/>dos formas si cruza módulos,<br/>CA → test, tareas"]
+  SP --> IM["Implementación · factory-implementer<br/>uno por grupo acoplado<br/>test primero si es barato"]
+  IM --> RV["Review · factory-reviewer"]
+  RV --> TS["Tests · factory-tester<br/>suite + superficie real"]
+  TS --> OK{"¿Todo verde y sin<br/>hallazgos bloqueantes?"}
+  OK -- no --> L{"¿Misma falla<br/>3 veces?"}
+  L -- no --> IM
+  L -- sí --> R
+  OK -- sí --> PR["PR · formato Opening a PR<br/>Why … Verification"]
+  PR --> M{"OK del dueño"}
+  M --> MG([Merge según el perfil])
+  classDef ps stroke:#16a34a,stroke-width:2px
+  classDef ask stroke:#f59e0b,stroke-width:2px
+  class S,PT ps
+  class AQ ask
+```
+
 Lo que cambia por repo (labels, modelos por complejidad, comandos de test, cómo se prueba y se mergea una PR) no vive acá: cada repo lo declara en una sección `## Perfil rstack` de su `docs/issue-workflow.md`. Las claves y sus valores por defecto están en [`skills/issue-worker/perfil.md`](skills/issue-worker/perfil.md).
 
 Atribuciones y licencias de lo adaptado: [`NOTICE.md`](NOTICE.md).

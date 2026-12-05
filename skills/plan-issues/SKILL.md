@@ -19,6 +19,8 @@ Si una duda se resuelve corriendo algo en pocos minutos (si el bug ya pasa en la
 
 **En esta sesión** si se cumple todo: un solo módulo, unos 5 archivos o menos, sin migración, sin tocar las áreas de `riesgo alto` del perfil, y sin decisiones de diseño abiertas.
 
+Para hacerlo en la sesión, seguí el playbook que corresponda de `poteto-mode` en pstack (`playbooks/feature.md` o `playbooks/bug-fix.md`): leelo del archivo.
+
 **Issues** en cualquier otro caso. Decí en una línea qué elegiste y por qué, y seguí. Preguntá solo si cambia el alcance de lo pedido. Si el usuario ya eligió, respetalo.
 
 ## 3. Partir

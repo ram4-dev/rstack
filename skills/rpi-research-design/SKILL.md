@@ -14,15 +14,19 @@ Directorio de tarea: `.humanlayer/tasks/<task-slug>/` (o `ENG-XXXX-slug`). Lista
 1. `ticket.md` — pedido del usuario, tal cual.
 2. `01-research-questions-<slug>.md` — frontmatter `type: research-questions`; 2–8 preguntas **descriptivas** ("cómo funciona X", nunca "cómo deberíamos"), sin filtrar la tarea; sección **Key Context Pointers** (links, repos, libs, paths verbatim). Si hay UI, incluir preguntas del design system (colores hex, tipografía, espaciado, theming).
 3. `02-research-<slug>.md` — sólo estado actual, sin recomendaciones. No leer el ticket. Frontmatter: `date, git_commit, branch, repository, topic, type: research, tags, status`. Secciones: Research Question, Research Methodology (verbatim), Summary, Detailed Findings (headers = takeaways, citas `file:line-range`, tablas/mermaid/call-trees, "Testing patterns" por sección), Code References, Architecture Documentation, Open Questions.
-4. `03-design-discussion-<slug>.md` — frontmatter `task, type: design-discussion, repo, branch, sha`. Secciones: Summary of change request, Current State (UX, sin paths), Desired End State, What we're not doing, Proposed End State Architecture (diagramas/diff según show-me), Design Questions (opciones + Recommendation), Resolved Design Questions (vacío al inicio), Patterns to follow (snippets actual + propuesto).
+4. `03-design-discussion-<slug>.md` — frontmatter `task, type: design-discussion, repo, branch, sha`. Secciones: Summary of change request, Current State (UX, sin paths), Desired End State, What we're not doing, Proposed End State Architecture (forma de los datos primero; diagrama o diff), Decisiones tomadas (lo que se decidió sin preguntar, con el motivo o la evidencia), Design Questions (opciones + Recommendation), Resolved Design Questions (vacío al inicio), Patterns to follow (snippets actual + propuesto).
 
 ## Subagentes
 
-Roles RPI → agentes disponibles: codebase-locator/analyzer/pattern-finder → `rstack:factory-researcher` (o `Explore` para localizar), web-search-researcher → `rstack:factory-researcher` con instrucción de devolver links. 2–6 agentes en paralelo, agrupando preguntas por área. Seguir CLAUDE.md (CodeGraph primero si el repo tiene `.codegraph/`). Esperar a todos antes de sintetizar.
+Roles RPI → agentes disponibles: codebase-locator/analyzer/pattern-finder → `rstack:factory-researcher` (o `Explore` para localizar), web-search-researcher → `rstack:factory-researcher` con instrucción de devolver links. 1–4 agentes en paralelo, agrupando preguntas por área (1 si la tarea es chica). Seguir CLAUDE.md (CodeGraph primero si el repo tiene `.codegraph/`). Esperar a todos antes de sintetizar.
 
 ## Reglas de design questions
 
-- Escribir TODAS en estado abierto; nunca auto-resolver.
+- **Clasificar cada duda antes de escribirla** (de pstack de poteto, MIT: *Never Block on the Human* y el playbook Prototype de `poteto-mode`):
+  1. **Se resuelve corriendo algo** (cómo se comporta una API o una librería, si un enfoque entra en el presupuesto de performance, qué layout se lee mejor): prototipo descartable fuera del código de producto, siguiendo `skills/poteto-mode/playbooks/prototype.md` de pstack. El resultado va a **Decisiones tomadas** con la evidencia.
+  2. **Se deduce** del ticket, `AGENTS.md`, las guías del repo o un patrón existente: decidir y anotar en **Decisiones tomadas** con el motivo.
+  3. **Decisión de producto** o que toca dinero, datos, permisos o seguridad y ninguna prueba resuelve: es una Design Question. Se escribe abierta y no se auto-resuelve.
+- Si no queda ninguna Design Question, no preguntes nada: seguí a la siguiente fase.
 - **Preguntar las design questions con la UI de T3 Code: tool `AskUserQuestion`** (no listarlas sólo en texto):
   - Máx 4 preguntas por llamada → tandas en orden de dependencia (las que condicionan a otras, primero).
   - Cada pregunta autocontenida (el usuario puede ver sólo el diálogo): nombrar la Q (`Q1 · …`), el contexto clave en una frase.
@@ -31,7 +35,7 @@ Roles RPI → agentes disponibles: codebase-locator/analyzer/pattern-finder → 
 - Si una respuesta es una pregunta o pedido de aclaración (no una opción), **no resolver**: explicar con `mcp__t3-code__send_to_user`, o en texto si la sesión no lo tiene (tabla/diagrama breve, citando fuentes y separando lo documentado de lo inferido), verificar el dato si hace falta, y volver a preguntar con `AskUserQuestion` ajustando opciones/recomendación a lo aprendido.
 - Si la respuesta pide revisar contexto externo (p. ej. "bajate main"), hacerlo (`git fetch`, sin mergear ni tocar el working tree), reportar qué encontraste y re-preguntar con ese dato.
 - Con cada respuesta: mover la pregunta a **Resolved Design Questions** con `opción elegida - rationale - patrón/pseudocódigo` y un resumen de opciones descartadas. Si la respuesta es "Other"/notas, registrar la decisión tal cual y, si cambia otras preguntas, actualizarlas.
-- Al resolver todas: actualizar Proposed End State Architecture para reflejar decisiones y sugerir la siguiente fase (`create-structure-outline`).
+- Al resolver todas: actualizar Proposed End State Architecture para reflejar decisiones y seguir con las specs (modo specs de `rstack:factory-architect`).
 
 ## Precedencia
 
