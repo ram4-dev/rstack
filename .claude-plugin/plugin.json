@@ -1,6 +1,6 @@
 {
   "name": "rstack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Flujo de issues de ram4-dev encima de pstack: dimensionar y partir en issues con un solo dueño por cambio acoplado, research y diseño estilo HumanLayer, y un worker que resuelve cada issue por etapas con subagentes.",
   "author": {
     "name": "ram4-dev"

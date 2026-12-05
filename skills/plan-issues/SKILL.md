@@ -5,7 +5,7 @@ description: Dimensiona un problema o feature nueva y decide si se hace en esta 
 
 # Dimensionar y repartir
 
-Adaptado de pstack de poteto (`cursor/plugins/pstack`, MIT): el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`. Para la versión completa, con un plan por PR en vez de issues, usá `/pstack:poteto-mode`. Atribución en `NOTICE.md` del plugin.
+Adaptado de pstack de poteto (`cursor/plugins/pstack`, MIT): el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`. La versión completa, con un plan por PR en vez de issues, es `skills/poteto-mode/playbooks/multi-phase-plan.md` de pstack (instalado como dependencia, en `~/.claude/plugins/cache/cursor-plugins/pstack/<versión>/`): leelo si hace falta. Las skills de pstack no se cargan con la tool `Skill`; el usuario las corre como `/pstack:poteto-mode`. Atribución en `NOTICE.md` del plugin.
 
 Leé el perfil del repo como indica [`../issue-worker/perfil.md`](../issue-worker/perfil.md). De ahí salen los labels, la complejidad y las áreas de riesgo alto. Sin perfil, los issues se crean sin labels de agente y lo decís en el informe: nadie los va a tomar solo.
 
