@@ -12,26 +12,9 @@ Nuestro flujo de issues, encima de [pstack](../pstack/) de poteto. **rstack no t
 
 ## Flujo
 
-En verde, lo que es pstack sin cambios; en naranja, lo que agrega rstack.
+En violeta, el dueño; en verde, lo que es pstack sin cambios; en naranja, lo que agrega rstack; en azul, GitHub; en rojo, los hooks deterministas.
 
-```mermaid
-flowchart TD
-  P([Problema o feature]) --> U["<b>plan-issues</b><br/>dueño de cada estado, contrato primero"]
-  U --> D{"¿Chico y sin riesgo alto?"}
-  D -- sí --> S["En la sesión<br/>playbook Feature o Bug fix"] --> PR
-  D -- no --> I["Issues con criterios de aceptación<br/>blocked by nativo · label de listo"]
-  I --> W0["<b>issue-worker</b> · perfil, autor = dueño,<br/>sin bloqueos abiertos"]
-  W0 --> PB["poteto-mode<br/>Feature · Bug fix · Refactoring…<br/>poteto-agent + worker.md"]
-  PB --> V["<b>rstack:verifier</b> (Opus)<br/>intenta romper cada CA sobre el HEAD"]
-  V -- FAIL --> PB
-  V -- PASS --> PR["Opening a PR"]
-  PR --> B["Babysit en modo drive<br/>hasta merge-ready"]
-  B --> MG(["Merge según el perfil<br/>sin merge en el perfil: acepta el dueño"])
-  classDef ps stroke:#16a34a,stroke-width:2px
-  classDef rs stroke:#f59e0b,stroke-width:2px
-  class S,PB,PR,B ps
-  class U,I,W0,V,MG rs
-```
+![Flujo de rstack: planificar, despachar, resolver, review adversarial y aceptar, desde que se crea el issue hasta el merge de la PR](docs/flujo.svg)
 
 ## El review adversarial es obligatorio
 
