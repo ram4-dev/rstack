@@ -27,6 +27,7 @@ Para actualizar, corré `install` de nuevo desde un checkout actualizado.
 
 - Lo clona en `~/projects/<name>` (`--path` o `FACTORY_PROJECTS` cambian la carpeta) y lo agrega como proyecto de T3.
 - Crea los labels de complejidad y de estado.
+- Activa el borrado automático de la rama al mergear la PR (`delete_branch_on_merge`).
 - Avisa si el repo no tiene `## Perfil rstack`.
 - Corre `.rstack/machine-setup.sh` del repo si existe, para lo que necesita una sola vez de la máquina: entradas de `/etc/hosts`, paquetes. Puede pedir sudo.
 

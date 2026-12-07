@@ -28,7 +28,8 @@ Leé completos `$P/docs/harness/claude-code.md` (el adaptador) y `$P/skills/pote
 
 Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring, Perf issue…) y seguilo como está escrito, con `pstack:poteto-agent` para delegar y la línea de `worker.md` al principio de cada kickoff. Lo único que cambia:
 
-- **Condición de salida** (playbook Autonomous run): cada criterio de aceptación del issue verificado en la superficie real, `verificar` del perfil en verde y un `PASS` de `rstack:verifier` sobre el HEAD final.
+- **Condición de salida** (playbook Autonomous run): cada criterio de aceptación del issue verificado en la superficie real, la documentación al día, `verificar` del perfil en verde y un `PASS` de `rstack:verifier` sobre el HEAD final.
+- **Documentación:** la rama del issue actualiza los README que el cambio deja viejos, aunque el issue no lo pida: el del paquete o módulo que toca y, en el README raíz, la fila de la pieza en la tabla de estado y cualquier frase general que ya no sea cierta («todavía no está», «pendiente»). Va en un commit de la misma rama, antes del verifier.
 - **Kickoffs:** pasá los comandos de `verificar` y lo `prohibido` del perfil, y el número del issue para que el delegado lea los criterios de ahí.
 - **Modelos:** si existe `~/.claude/rules/pstack-models.md`, manda. Si no, para delegar código usá el modelo que el perfil asigna a la complejidad del issue.
 - **Preguntas:** solo una decisión de producto, o de dinero, datos, permisos o seguridad, que ningún prototipo resuelve. Poné el label `pregunta` del perfil, sacá `trabajando` y preguntá con `AskUserQuestion`. Con la respuesta, volvé a `trabajando`. Todo lo demás lo decidís y lo anotás en el rastro de `show-me-your-work`.

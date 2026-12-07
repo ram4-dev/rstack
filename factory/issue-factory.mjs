@@ -218,6 +218,8 @@ function add(args){
  Object.keys(normalized.models).forEach((level,index)=>label(level,colors[index%colors.length],describe(level)));
  const state={'agent:ready':['0e8a16','Un agente lo toma en cuanto haya lugar'],'agent:running':['1d76db','Un agente está trabajando'],'agent:question':['d876e3','El agente espera una respuesta de diseño'],'agent:review':['5319e7','PR lista para que la pruebe el dueño'],'agent:failed':['b60205','El agente no pudo terminar']};
  for(const name of STATES)label(name,...state[name]);
+ // A merged PR takes its branch with it, so agent branches do not pile up on the remote.
+ if(!works('gh',['api','-X','PATCH',`repos/${repo}`,'-F','delete_branch_on_merge=true']))console.log(`Could not turn on delete_branch_on_merge for ${repo}; turn it on in the repo settings`);
 
  run('git',['-C',path,'fetch','--quiet','origin',normalized.base]);
  let guide='';

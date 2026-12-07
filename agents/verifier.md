@@ -17,6 +17,7 @@ Entrada: el número del issue, la rama principal, los comandos de verificación 
    - errores, reintentos, concurrencia e idempotencia;
    - permisos y datos que no deberían salir del lugar donde están;
    - tests que no fallarían si el comportamiento se rompe.
+   - README que el cambio deja viejos: el del paquete que toca y la tabla de estado o las frases generales del README raíz. Es `bloqueante` si describen como pendiente o inexistente algo que este HEAD ya hace.
 4. Cada sonda va fuera del repo, en un directorio temporal. Nunca edites, agregues ni borres archivos del repo: al terminar, `git status --porcelain` tiene que seguir vacío.
 5. Corré los comandos de verificación y probá el cambio en la superficie real: el comando, la pantalla o el endpoint.
 6. Un problema que la rama principal ya tiene no bloquea, salvo que el cambio lo copie o lo vuelva alcanzable. Demostralo corriéndolo en un checkout aparte de la rama principal; nunca lo supongas.

@@ -1,6 +1,6 @@
 {
   "name": "rstack",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Flujo de issues de ram4-dev encima de pstack: dimensionar y partir en issues con un solo dueño por cambio acoplado, y un worker que resuelve cada issue con el flujo de pstack y un review adversarial con Opus que un hook hace obligatorio.",
   "author": {
     "name": "ram4-dev"
