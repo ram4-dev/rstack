@@ -14,19 +14,19 @@ rstack no tiene un flujo propio: corrés pstack. Esta skill solo agrega lo que p
 3. Verificá que no tenga bloqueos abiertos: `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -q '.[] | select(.state != "closed" or .state_reason != "completed") | .number'` tiene que salir vacío. Si no, no arranques: comentá qué issue lo bloquea y devolvé el label de listo.
 4. Corré `preparar` del perfil.
 
-## 1. Cargar pstack
+## 1. Cargar poteto-mode
 
-Las skills de pstack no se cargan con la tool `Skill`: se leen del archivo.
+Las skills de pstack vienen dentro de este mismo plugin, copiadas de upstream por `scripts/sync-pstack.mjs`. No se cargan con la tool `Skill`: se leen del archivo.
 
 ```sh
-P=$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | sort -V | tail -1)
+P=$(ls -d ~/.claude/plugins/cache/rstack/rstack/*/ | sort -V | tail -1)
 ```
 
-Leé completos `$P/docs/harness/claude-code.md` (el adaptador) y `$P/skills/poteto-mode/SKILL.md`, y desde ahí todo lo que poteto-mode te pida leer. Sin pstack instalado, pará: es un bloqueo.
+Leé completos `$P/docs/harness/claude-code.md` (el adaptador) y `$P/skills/poteto-mode/SKILL.md`, y desde ahí todo lo que poteto-mode te pida leer. Si esos archivos no están, pará: es un bloqueo.
 
 ## 2. Resolver con pstack
 
-Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring, Perf issue…) y seguilo como está escrito, con `pstack:poteto-agent` para delegar y la línea de `worker.md` al principio de cada kickoff. Lo único que cambia:
+Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring, Perf issue…) y seguilo como está escrito, con `rstack:poteto-agent` para delegar y la línea de `worker.md` al principio de cada kickoff. Lo único que cambia:
 
 - **Condición de salida** (playbook Autonomous run): cada criterio de aceptación del issue verificado en la superficie real, la documentación al día, `verificar` del perfil en verde y un `PASS` de `rstack:verifier` sobre el HEAD final.
 - **Documentación:** la rama del issue actualiza los README que el cambio deja viejos, aunque el issue no lo pida: el del paquete o módulo que toca y, en el README raíz, la fila de la pieza en la tabla de estado y cualquier frase general que ya no sea cierta («todavía no está», «pendiente»). Va en un commit de la misma rama, antes del verifier.

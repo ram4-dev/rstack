@@ -12,8 +12,8 @@ issue con agent:ready + complexity:*  ──►  issue-factory run (cada minuto,
 Necesita Node 20 o más nuevo, git, `gh` con sesión iniciada, el CLI `t3` con su servicio y `claude` con sesión iniciada. En Linux usa un timer de systemd de usuario.
 
 ```sh
-git clone https://github.com/ram4-dev/pstack && cd pstack
-node rstack/factory/issue-factory.mjs install       # también instala o actualiza el plugin rstack
+git clone https://github.com/ram4-dev/rstack && cd rstack
+node factory/issue-factory.mjs install       # también instala o actualiza el plugin rstack
 issue=~/.local/share/issue-factory/issue-factory.mjs
 node $issue add plotcash/twitch-predict            # una vez por repo
 DRY_RUN=1 node $issue run                          # muestra qué haría, sin tocar nada

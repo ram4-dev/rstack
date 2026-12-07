@@ -1,0 +1,16 @@
+{
+  "name": "rstack",
+  "owner": {
+    "name": "ram4-dev"
+  },
+  "metadata": {
+    "description": "rstack: pstack de poteto y el flujo de issues de ram4-dev en un solo plugin."
+  },
+  "plugins": [
+    {
+      "name": "rstack",
+      "source": "./",
+      "description": "pstack de poteto más el flujo de issues de ram4-dev, con un review adversarial obligatorio."
+    }
+  ]
+}

@@ -1,11 +1,12 @@
 # rstack
 
-Nuestro flujo de issues, encima de [pstack](../pstack/) de poteto. **rstack no tiene un flujo propio:** el agente corre `poteto-mode` y sus playbooks tal como están. rstack solo agrega cómo partimos el trabajo en issues, quién los toma, un review adversarial obligatorio y cómo se acepta la PR.
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto y nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene un flujo propio:** el agente corre `poteto-mode` y sus playbooks tal como vienen de upstream. rstack solo agrega cómo partimos el trabajo en issues, quién los toma, un review adversarial obligatorio y cómo se acepta la PR.
 
 | Pieza | Para qué |
 |---|---|
+| [`/rstack:poteto-mode`](skills/poteto-mode/SKILL.md) y el resto de las skills de pstack | El estilo de trabajo y los playbooks (Feature, Bug fix, Babysit…), con los delegados `rstack:poteto-agent` y `rstack:comment-sicko`. Vienen de upstream sin tocar, salvo el prefijo: ver [Traer cambios de pstack](#traer-cambios-de-pstack). |
 | [`/rstack:plan-issues`](skills/plan-issues/SKILL.md) | Dimensiona un problema y decide si se hace en la sesión o en issues. Un cambio acoplado tiene un solo dueño; el contrato compartido va primero, como código. Las dependencias son relaciones *blocked by* nativas de GitHub. |
-| [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue con el playbook de pstack que corresponda y lo lleva hasta merge-ready. |
+| [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue con el playbook de poteto-mode que corresponda y lo lleva hasta merge-ready. |
 | [`rstack:verifier`](agents/verifier.md) | Review adversarial con Opus: intenta romper cada criterio de aceptación sobre el HEAD y termina con `VEREDICTO: PASS` o `FAIL`. |
 | [`hooks/`](hooks/hooks.json) | Hace obligatorio al verifier (ver abajo). |
 | [`factory/`](factory/README.md) | `issue-factory`: en una VM, convierte issues con `agent:ready` de uno o varios repos en threads de T3 Code que corren el worker. |
@@ -34,40 +35,49 @@ Atribuciones y licencias de lo adaptado: [`NOTICE.md`](NOTICE.md).
 ## Instalar
 
 ```sh
-claude plugin marketplace add ram4-dev/pstack
-claude plugin install rstack@cursor-plugins
+claude plugin marketplace add ram4-dev/rstack
+claude plugin install rstack@rstack
 ```
 
-O desde Claude Code: `/plugin marketplace add ram4-dev/pstack` y `/plugin install rstack@cursor-plugins`. Instala pstack solo, porque rstack lo declara como dependencia. Reiniciá Claude Code para que aparezcan las skills.
+O desde Claude Code: `/plugin marketplace add ram4-dev/rstack` y `/plugin install rstack@rstack`. Reiniciá Claude Code para que aparezcan las skills.
 
-El marketplace se llama `cursor-plugins` porque es el nombre que trae el `marketplace.json` de upstream; cambiarlo haría chocar cada merge. No agregues también `cursor/plugins` como marketplace en la misma máquina: tendría el mismo nombre.
+### Si venías del fork `ram4-dev/pstack`
 
-Si tenías copias sueltas en `~/.claude/skills/plan-issues` o `~/.claude/skills/rpi-research-design`, borralas después de instalar: si no, Claude ve las dos versiones.
+Antes, rstack y pstack eran dos plugins del marketplace `cursor-plugins`. Sacalos antes de instalar este, o Claude ve cada skill dos veces:
+
+```sh
+claude plugin uninstall rstack@cursor-plugins
+claude plugin uninstall pstack@cursor-plugins
+claude plugin marketplace remove cursor-plugins
+```
+
+Un repo que los habilitaba en `.claude/settings.json` (`extraKnownMarketplaces.cursor-plugins` y `enabledPlugins`) tiene que pasar a `"rstack": {"source": {"source": "github", "repo": "ram4-dev/rstack"}}` y `"rstack@rstack": true`. `issue-factory install` hace la limpieza de usuario sola.
 
 ## Cambiar rstack
 
-1. Editá `rstack/` en una rama y subí `version` en [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json). Claude Code solo ve una actualización si cambia la versión.
-2. Validá: `claude plugin validate rstack` y `node --test rstack/factory/test/*.test.mjs rstack/hooks/test/*.test.mjs`.
-3. PR contra el fork, nunca contra upstream: `gh pr create --repo ram4-dev/pstack --base main`.
+1. Editá en una rama y subí `version` en [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json). Claude Code solo ve una actualización si cambia la versión.
+2. Validá: `claude plugin validate .`, `node scripts/sync-pstack.mjs --check` y `node --test factory/test/*.test.mjs hooks/test/*.test.mjs`.
+3. Abrí la PR: `gh pr create --base main`.
 4. Después del merge, en cada máquina:
 
    ```sh
-   claude plugin marketplace update cursor-plugins
-   claude plugin update rstack@cursor-plugins
+   claude plugin marketplace update rstack
+   claude plugin update rstack@rstack
    ```
 
    y reiniciá Claude Code.
 
-## Traer cambios de upstream
+No edites a mano los archivos de [`pstack.lock.json`](pstack.lock.json): son de upstream y el check de CI falla si cambian.
 
-`origin` es `ram4-dev/pstack` y `upstream` es `cursor/plugins`. Nunca pushees a `upstream`.
+## Traer cambios de pstack
 
 ```sh
-git fetch upstream
-git switch -c sync/upstream-$(date +%Y%m%d) origin/main
-git merge upstream/main
+git switch -c sync/pstack-$(date +%Y%m%d)
+node scripts/sync-pstack.mjs          # o --ref <commit de cursor/plugins>
 ```
 
-- Nuestros cambios fuera de `rstack/` son solo la entrada `rstack` de `.claude-plugin/marketplace.json`. Si ese archivo choca, quedate con lo de upstream y volvé a agregar la entrada al final de `plugins`.
-- No edites `pstack/` ni `harness/`: son de upstream. `harness/pstack/claude-code/` lo genera upstream con `node scripts/generate-pstack-harness-trees.mjs`; si el merge lo deja desactualizado, corré `node scripts/generate-pstack-harness-trees.mjs --check` y regeneralo.
-- Abrí la PR con `gh pr create --repo ram4-dev/pstack --base main`. Al mergearla, pstack se actualiza en cada máquina con `claude plugin marketplace update cursor-plugins` y `claude plugin update pstack@cursor-plugins`.
+El script copia `harness/pstack/claude-code` de [cursor/plugins](https://github.com/cursor/plugins) (skills, agentes, `docs/`, el README como `docs/pstack-README.md` y la licencia como `LICENSE-pstack`) y renombra solo lo que identifica al plugin: `pstack:` pasa a `rstack:`, y `pstack@cursor-plugins` y el marketplace pasan a `rstack`. El resto del texto queda igual, incluidas las menciones a pstack y `~/.claude/rules/pstack-models.md`, que es el archivo que escribe `/rstack:setup-pstack`. Guarda el commit de upstream y la lista de archivos en `pstack.lock.json`. Si upstream empieza a traer un archivo con el nombre de uno nuestro, se niega y te lo dice.
+
+Después: revisá el diff, subí `version` y abrí la PR como en el paso anterior.
+
+Atribuciones y licencias: [`NOTICE.md`](NOTICE.md).

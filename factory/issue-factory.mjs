@@ -13,7 +13,7 @@ const configFile=process.env.FACTORY_CONFIG??join(home,'.config/issue-factory/co
 const stateFile=join(process.env.FACTORY_STATE??join(home,'.local/state/issue-factory'),'state.json');
 const target=join(home,'.local/share/issue-factory');
 const dry=process.env.DRY_RUN==='1';
-const MARKETPLACE={source:'ram4-dev/pstack',name:'cursor-plugins'};
+const MARKETPLACE={source:'ram4-dev/rstack',name:'rstack'};
 
 const run=(command,args,options={})=>execFileSync(command,args,{encoding:'utf8',maxBuffer:64<<20,timeout:180_000,...options});
 const act=(command,args,options)=>{if(dry){console.log('[dry]',command,args.join(' '));return '';}return run(command,args,options);};
@@ -132,9 +132,11 @@ function install(){
  const missing=[['node',['--version']],['git',['--version']],['gh',['auth','status']],['t3',['--version']],['claude',['--version']]].filter(([command,args])=>!works(command,args)).map(([command])=>command);
  if(missing.length){console.error(`Missing or not signed in: ${missing.join(', ')}. Install them and sign in to gh and claude, then run install again.`);process.exit(1);}
 
- // The threads load the issue-worker skill from the rstack plugin.
+ // The threads load the issue-worker skill from the rstack plugin, which also carries pstack.
  const plugins=run('claude',['plugin','list']);
- if(!/rstack@/.test(plugins)){
+ // Before ram4-dev/rstack, rstack and pstack came from the cursor-plugins fork. Both copies loaded at once would duplicate every skill.
+ for(const old of ['rstack@cursor-plugins','pstack@cursor-plugins'])if(plugins.includes(old)){console.log(`Removing ${old}`);works('claude',['plugin','uninstall',old]);}
+ if(!new RegExp(`rstack@${MARKETPLACE.name}\\b`).test(plugins)){
   console.log('Installing the rstack plugin for Claude Code');
   if(!run('claude',['plugin','marketplace','list']).includes(MARKETPLACE.name))run('claude',['plugin','marketplace','add',MARKETPLACE.source],{stdio:'inherit'});
   run('claude',['plugin','install',`rstack@${MARKETPLACE.name}`],{stdio:'inherit'});

@@ -5,7 +5,7 @@ description: Dimensiona un problema o feature nueva y decide si se hace en esta 
 
 # Dimensionar y repartir
 
-Adaptado de pstack de poteto (`cursor/plugins/pstack`, MIT): el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`. La versión completa, con un plan por PR en vez de issues, es `skills/poteto-mode/playbooks/multi-phase-plan.md` de pstack (instalado como dependencia, en `~/.claude/plugins/cache/cursor-plugins/pstack/<versión>/`): leelo si hace falta. Las skills de pstack no se cargan con la tool `Skill`; el usuario las corre como `/pstack:poteto-mode`. Atribución en `NOTICE.md` del plugin.
+Adaptado de pstack de poteto (`cursor/plugins/pstack`, MIT): el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`. La versión completa, con un plan por PR en vez de issues, es `skills/poteto-mode/playbooks/multi-phase-plan.md` de este mismo plugin (en `~/.claude/plugins/cache/rstack/rstack/<versión>/`): leelo si hace falta. Las skills de pstack no se cargan con la tool `Skill`; el usuario las corre como `/rstack:poteto-mode`. Atribución en `NOTICE.md` del plugin.
 
 Leé el perfil del repo como indica [`../issue-worker/perfil.md`](../issue-worker/perfil.md). De ahí salen los labels, la complejidad y las áreas de riesgo alto. Sin perfil, los issues se crean sin labels de agente y lo decís en el informe: nadie los va a tomar solo.
 
@@ -19,7 +19,7 @@ Si una duda se resuelve corriendo algo en pocos minutos (si el bug ya pasa en la
 
 **En esta sesión** si se cumple todo: un solo módulo, unos 5 archivos o menos, sin migración, sin tocar las áreas de `riesgo alto` del perfil, y sin decisiones de diseño abiertas.
 
-Para hacerlo en la sesión, seguí el playbook que corresponda de `poteto-mode` en pstack (`playbooks/feature.md` o `playbooks/bug-fix.md`): leelo del archivo.
+Para hacerlo en la sesión, seguí el playbook que corresponda de `poteto-mode` (`playbooks/feature.md` o `playbooks/bug-fix.md`): leelo del archivo.
 
 **Issues** en cualquier otro caso. Decí en una línea qué elegiste y por qué, y seguí. Preguntá solo si cambia el alcance de lo pedido. Si el usuario ya eligió, respetalo.
 
