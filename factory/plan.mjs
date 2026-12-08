@@ -33,20 +33,38 @@ export const unblocked=(issue,closed)=>blockers(issue).every(completed)&&depende
 export const running=issues=>issues.filter(issue=>names(issue).includes('agent:running')).length;
 
 // Issues to start now, oldest first. `max` is how many may run at once; `closed` tells whether a legacy text dependency was completed.
-export function toStart(issues,{owner,max,closed,models=DEFAULT_MODELS}){
+// `paused` holds providers at their usage limit: an issue for one of them would fail as soon as it starts.
+export const providerOf=(issue,models=DEFAULT_MODELS)=>models[complexity(issue,models)]?.provider??'claudeAgent';
+export function toStart(issues,{owner,max,closed,models=DEFAULT_MODELS,paused=new Set()}){
  return issues
   .filter(issue=>names(issue).includes('agent:ready')&&!STATES.slice(1).some(state=>names(issue).includes(state)))
   // A public repository takes issues from anyone: only the owner's text is a request.
   .filter(issue=>issue.author.login===owner)
   .filter(issue=>complexity(issue,models)&&unblocked(issue,closed))
+  .filter(issue=>!paused.has(providerOf(issue,models)))
   .sort((a,b)=>a.number-b.number)
   .slice(0,Math.max(0,max-running(issues)));
 }
 
+// Threads still working, or about to.
+export const ACTIVE=['preparing','queued','starting','running','waiting'];
+
+// A turn the provider refused over a usage or rate limit, as `t3 thread show --json` reports it. T3 snoozes such a
+// thread until the limit resets and resumes it then, so nudging it before only spends retries. `until` is null when
+// T3 armed no resume.
+const LIMIT=/usage limit|rate limit|quota|too many requests/i;
+export function providerLimit(thread,now=Date.now()){
+ if(thread?.status!=='failed'||!LIMIT.test(thread.error??''))return null;
+ const until=Date.parse(thread.snoozedUntil??'');
+ return {provider:thread.providerInstanceId??'unknown',until:Number.isFinite(until)&&until>now?new Date(until).toISOString():null,error:thread.error};
+}
+
 // What to do with an issue labeled `agent:running` whose thread is in this state.
-export function recover(status,{retries,idleMs},{maxRetries=3,graceMs=10*60_000}={}){
+export function recover(status,{retries,idleMs,limited=false},{maxRetries=3,graceMs=10*60_000}={}){
  if(!status)return 'fail';
- if(['preparing','queued','starting','running','waiting'].includes(status))return 'wait';
+ if(ACTIVE.includes(status))return 'wait';
+ // T3 resumes it when the limit resets; until then a nudge fails in seconds and counts as a retry.
+ if(limited)return 'limited';
  // A turn that just ended may be about to change its label, or to be woken by a background task.
  if(idleMs<graceMs)return 'wait';
  return retries<maxRetries?'continue':'fail';
@@ -71,7 +89,8 @@ export function normalizeConfig(raw={}){
   if(!entry.owner)throw new Error(`${entry.repo}: owner is required`);
   return {base:'main',skill:DEFAULT_SKILL,...entry,maxWorkers:entry.maxWorkers==null?maxWorkers:limit(entry.maxWorkers,entry.repo),models:{...models,...entry.models}};
  });
- return {maxWorkers,models:raw.models??{},repos};
+ if(raw.notify?.board&&!/^https?:\/\//.test(raw.notify.board.url??''))throw new Error('notify.board.url must be the board URL, like http://127.0.0.1:4100/api/board');
+ return {maxWorkers,models:raw.models??{},repos,notify:raw.notify??{}};
 }
 
 // State is keyed by `owner/name#number`. The single-repo dispatcher keyed it by number alone.
@@ -90,5 +109,40 @@ export const branchName=(issue,now=Date.now())=>{
  return `agent/issue-${issue.number}-${slug||'task'}-${now.toString(36).slice(-4)}`;
 };
 
-export const startPrompt=({repo,skill},issue,level)=>
- `Resolvé el issue #${issue.number} de ${repo} de punta a punta con la skill ${skill} (cargala con la tool Skill). Complejidad: ${level}. Esa skill corre el flujo de pstack: no pidas permiso entre pasos.`;
+// Codex calls its effort option reasoningEffort.
+export const effortOption=(provider,effort)=>`${provider==='codex'?'reasoningEffort':'effort'}=${effort}`;
+
+// Codex has no Skill tool: it reads the skill from the worktree.
+export const startPrompt=({repo,skill},issue,level,provider='claudeAgent')=>provider==='codex'
+ ?`Resolvé el issue #${issue.number} de ${repo}. Leé .agents/skills/${skill}/SKILL.md y docs/issue-workflow.md de este worktree y seguí ese flujo sin pedir permiso entre pasos. Complejidad: ${level}.`
+ :`Resolvé el issue #${issue.number} de ${repo} de punta a punta con la skill ${skill} (cargala con la tool Skill). Complejidad: ${level}. Esa skill corre el flujo de pstack: no pidas permiso entre pasos.`;
+
+// ---------- reconcile: what deserves a notification ----------
+
+// `items` are the open issues labeled `agent:running` or `agent:failed`, each with its state entry and its thread
+// (undefined when T3 no longer has it). Every event has a stable id, so the notifier sends each one once however many
+// passes see it. A new thread for the same issue is a new event.
+export function reconcileEvents(items,now=Date.now()){
+ const events=[],limits=new Map();
+ for(const {repo,issue,entry,thread} of items){
+  const tag=`${repo}#${issue.number}`,where=`${tag} ${issue.title}`,link=thread?.link??entry?.thread??'';
+  const limit=providerLimit(thread,now);
+  // T3 snoozes each thread a few seconds apart: one limit per provider, at its earliest reset.
+  if(limit?.until){
+   const known=limits.get(limit.provider);
+   limits.set(limit.provider,{...limit,until:known&&known.until<limit.until?known.until:limit.until,issues:[...known?.issues??[],tag]});
+  }
+  if(!names(issue).includes('agent:failed'))continue;
+  if(thread&&ACTIVE.includes(thread.status)){
+   events.push({id:`revived:${tag}:${thread.latestRunId??thread.updatedAt}`,kind:'revived',repo,issue:issue.number,
+    text:`${where}: su thread volvió a correr aunque el issue está en agent:failed. Si debe seguir, cambiá agent:failed por agent:running para que la factory lo acompañe; si no, frená el thread. ${link}`});
+   continue;
+  }
+  const cause=thread?.error?` Último error: ${thread.error}`:thread?'':' T3 ya no tiene su thread.';
+  events.push({id:`failed:${tag}:${entry?.thread??'none'}`,kind:'failed',repo,issue:issue.number,
+   text:`${where} quedó en agent:failed.${cause} ${link}`.trim()});
+ }
+ for(const {provider,until,error,issues} of [...limits.values()].reverse())events.unshift({id:`limit:${provider}:${until.slice(0,13)}`,kind:'limit',provider,until,
+  text:`${provider} llegó a su límite de uso hasta ${until}. La factory no arranca issues de ${provider} hasta entonces y T3 retoma solo los threads cortados (${issues.join(', ')}). ${error}`});
+ return events;
+}

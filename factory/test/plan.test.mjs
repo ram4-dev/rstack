@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {branchName,complexity,dependencies,migrateState,normalizeConfig,onlyTextDependencies,recover,startPrompt,toStart} from '../plan.mjs';
+import {branchName,complexity,dependencies,effortOption,migrateState,normalizeConfig,onlyTextDependencies,providerLimit,reconcileEvents,recover,startPrompt,toStart} from '../plan.mjs';
 
 const issue=(number,labels,extra={})=>({number,title:'t',body:'',author:{login:'me'},labels:labels.map(name=>({name})),...extra});
 const options={owner:'me',max:2,closed:()=>true};
@@ -85,4 +85,57 @@ test('branch and prompt name the issue, the repository and the skill',()=>{
  const prompt=startPrompt({repo:'a/b',skill:'rstack:issue-worker'},{number:4},'complexity:low');
  assert.match(prompt,/#4 de a\/b/);
  assert.match(prompt,/rstack:issue-worker/);
+});
+
+// The thread of ram4-dev/r4code#4 on 2026-12-06, as `t3 thread show --json` gave it.
+const NOW=Date.parse('2026-12-06T11:20:00Z');
+const limited={threadId:'mcp:fa05',status:'failed',providerInstanceId:'codex',latestRunId:'run:4',snoozedUntil:'2026-12-10T12:57:00.000Z',updatedAt:'2026-12-06T11:14:10Z',link:'https://app.t3.codes/threads/x/mcp%3Afa05',
+ error:'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 10th, 2026 12:56 PM.'};
+
+test('a usage limit with a resume armed is detected, other failures are not',()=>{
+ assert.deepEqual(providerLimit(limited,NOW),{provider:'codex',until:'2026-12-10T12:57:00.000Z',error:limited.error});
+ assert.equal(providerLimit({...limited,snoozedUntil:null},NOW).until,null);
+ assert.equal(providerLimit(limited,Date.parse('2026-12-11T00:00:00Z')).until,null);
+ assert.equal(providerLimit({...limited,error:'spawn codex ENOENT'},NOW),null);
+ assert.equal(providerLimit({...limited,status:'completed'},NOW),null);
+ assert.equal(providerLimit(undefined,NOW),null);
+});
+test('a thread stopped by a usage limit waits for T3 instead of spending retries',()=>{
+ const old=60*60_000;
+ assert.equal(recover('failed',{retries:0,idleMs:old,limited:true}),'limited');
+ assert.equal(recover('failed',{retries:3,idleMs:old,limited:true}),'limited');
+ assert.equal(recover('running',{retries:0,idleMs:old,limited:true}),'wait');
+ assert.equal(recover('failed',{retries:0,idleMs:old,limited:false}),'continue');
+});
+test('no issue starts for a provider at its limit',()=>{
+ const models={'complexity:low':{provider:'codex',model:'sol'},'complexity:high':{provider:'claudeAgent',model:'opus'}};
+ const list=[issue(1,['agent:ready','complexity:low']),issue(2,['agent:ready','complexity:high'])];
+ assert.deepEqual(numbers(toStart(list,{...options,models,paused:new Set(['codex'])})),[2]);
+ assert.deepEqual(numbers(toStart(list,{...options,models})),[1,2]);
+});
+test('codex gets reasoningEffort and a prompt that reads the skill from the worktree',()=>{
+ assert.equal(effortOption('codex','high'),'reasoningEffort=high');
+ assert.equal(effortOption('claudeAgent','high'),'effort=high');
+ assert.match(startPrompt({repo:'o/r',skill:'rstack-issue-worker'},{number:4},'complexity:high','codex'),/Leé \.agents\/skills\/rstack-issue-worker\/SKILL\.md/);
+ assert.match(startPrompt({repo:'o/r',skill:'rstack:issue-worker'},{number:4},'complexity:high'),/tool Skill/);
+});
+test('reconcile names each failure with its cause, and one limit for every thread it stopped',()=>{
+ const failed=n=>({repo:'ram4-dev/r4code',issue:issue(n,['agent:failed','complexity:high'],{title:`Issue ${n}`}),entry:{thread:`mcp:${n}`},thread:{...limited,threadId:`mcp:${n}`}});
+ // T3 snoozed #3 at 12:56:33 and #4 at 12:57:00.
+ const events=reconcileEvents([{...failed(3),thread:{...failed(3).thread,snoozedUntil:'2026-12-10T12:56:33.000Z'}},failed(4)],NOW);
+ assert.deepEqual(events.map(event=>event.id),['limit:codex:2026-12-10T12','failed:ram4-dev/r4code#3:mcp:3','failed:ram4-dev/r4code#4:mcp:4']);
+ assert.equal(events[0].until,'2026-12-10T12:56:33.000Z');
+ assert.match(events[0].text,/ram4-dev\/r4code#3, ram4-dev\/r4code#4/);
+ assert.match(events[2].text,/Issue 4 quedó en agent:failed\. Último error: You’ve hit your usage limit/);
+});
+test('reconcile flags a failed issue whose thread runs again, and a failure with no thread',()=>{
+ const revived=reconcileEvents([{repo:'o/r',issue:issue(4,['agent:failed']),entry:{thread:'mcp:4'},thread:{...limited,status:'running',error:null,latestRunId:'run:5'}}],NOW);
+ assert.deepEqual(revived.map(event=>event.id),['revived:o/r#4:run:5']);
+ const lost=reconcileEvents([{repo:'o/r',issue:issue(5,['agent:failed'])}],NOW);
+ assert.deepEqual(lost.map(event=>[event.id,/ya no tiene su thread/.test(event.text)]),[['failed:o/r#5:none',true]]);
+ assert.deepEqual(reconcileEvents([{repo:'o/r',issue:issue(6,['agent:running']),entry:{thread:'mcp:6'},thread:{status:'running'}}],NOW),[]);
+});
+test('a board notifier needs its URL',()=>{
+ assert.throws(()=>normalizeConfig({notify:{board:{}}}),/notify\.board\.url/);
+ assert.deepEqual(normalizeConfig({notify:{board:{url:'http://127.0.0.1:4100/api/board'}}}).notify.board.url,'http://127.0.0.1:4100/api/board');
 });
