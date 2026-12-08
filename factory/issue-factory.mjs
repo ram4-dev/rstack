@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // Turns GitHub issues labeled `agent:ready` into T3 Code threads on this machine, for every repository in its config.
-// See README.md next to this file. Commands: run, install, add, list.
+// See README.md next to this file. Commands: run, reconcile, notify-test, install, add, list.
 import {execFileSync} from 'node:child_process';
 import {copyFileSync,existsSync,mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs';
 import {basename,dirname,join} from 'node:path';
 import {homedir,platform} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {STATES,branchName,complexity,key,migrateState,normalizeConfig,onlyTextDependencies,recover,running,startPrompt,toStart} from './plan.mjs';
+import {STATES,branchName,complexity,effortOption,key,migrateState,normalizeConfig,onlyTextDependencies,providerLimit,reconcileEvents,recover,running,startPrompt,toStart} from './plan.mjs';
+import {sinks} from './notify.mjs';
 
 const home=homedir();
 const configFile=process.env.FACTORY_CONFIG??join(home,'.config/issue-factory/config.json');
-const stateFile=join(process.env.FACTORY_STATE??join(home,'.local/state/issue-factory'),'state.json');
+const stateDir=process.env.FACTORY_STATE??join(home,'.local/state/issue-factory');
+const stateFile=join(stateDir,'state.json'),notifiedFile=join(stateDir,'notified.json');
 const target=join(home,'.local/share/issue-factory');
 const dry=process.env.DRY_RUN==='1';
 const MARKETPLACE={source:'ram4-dev/rstack',name:'rstack'};
@@ -49,7 +51,7 @@ function dispatch(){
  const loaded=migrateState(readJSON(stateFile,{}),config.repos),state=loaded.state;
  const save=()=>{if(!dry)writeJSON(stateFile,state);};
  if(loaded.migrated){console.log(`State: ${loaded.migrated} entries moved under ${config.repos[0].repo}`);save();}
- const show=id=>{try{return JSON.parse(run('t3',['thread','show',id,'--messages','1','--json'])).thread;}catch(error){if(/not.?found|no longer available/i.test(`${error.stderr??''}${error.stdout??''}`))return undefined;throw error;}};
+ const show=threadShower();
 
  // Read everything first: the machine-wide worker limit counts every repository.
  const listed=[];
@@ -58,6 +60,13 @@ function dispatch(){
   catch(error){console.error(`${repo.repo}: cannot list issues: ${error.message}`);}
  }
  let free=config.maxWorkers-listed.reduce((sum,{issues})=>sum+running(issues),0);
+ // Providers at their usage limit, from any repository's threads: no issue of theirs starts this pass.
+ const paused=new Set();
+ for(const {repo,issues} of listed)for(const issue of issues.filter(issue=>labels(issue).includes('agent:running'))){
+  const entry=state[key(repo.repo,issue.number)];
+  try{const limit=entry&&providerLimit(show(entry.thread));if(limit?.until)paused.add(limit.provider);}
+  catch(error){console.error(`${repo.repo}#${issue.number}: cannot read its thread: ${error.message}`);}
+ }
 
  for(const {repo,issues} of listed){
   const tag=number=>`${repo.repo}#${number}`;
@@ -67,8 +76,9 @@ function dispatch(){
   try{
    // 1. Threads that stopped halfway (sandbox paused, provider error) go on from their artifacts.
    for(const issue of issues.filter(issue=>labels(issue).includes('agent:running'))){
-    const entry=state[key(repo.repo,issue.number)],thread=entry&&show(entry.thread);
-    const next=recover(thread?.status,{retries:entry?.retries??0,idleMs:thread?Date.now()-Date.parse(thread.updatedAt):0});
+    const entry=state[key(repo.repo,issue.number)],thread=entry&&show(entry.thread),limit=providerLimit(thread);
+    const next=recover(thread?.status,{retries:entry?.retries??0,idleMs:thread?Date.now()-Date.parse(thread.updatedAt):0,limited:Boolean(limit?.until)});
+    if(next==='limited')console.log(`${tag(issue.number)}: ${limit.provider} is at its usage limit until ${limit.until}; T3 resumes the thread then`);
     if(next==='continue'){
      console.log(`${tag(issue.number)}: thread is ${thread.status}, continuing`);
      entry.retries=(entry.retries??0)+1;save();
@@ -77,14 +87,15 @@ function dispatch(){
     if(next==='fail'){
      console.log(`${tag(issue.number)}: giving up`);
      edit(issue.number,'agent:failed','agent:running');
-     comment(issue.number,thread?`El thread terminó ${entry.retries} veces sin completar el flujo: ${thread.link}`:'No encuentro el thread de este issue en la máquina de los agentes. Para empezar de nuevo, sacá `agent:failed` y poné `agent:ready`.');
+     comment(issue.number,thread?`El thread terminó ${entry.retries} veces sin completar el flujo: ${thread.link}${thread.error?`\n\nÚltimo error: ${thread.error}`:''}`:'No encuentro el thread de este issue en la máquina de los agentes. Para empezar de nuevo, sacá `agent:failed` y poné `agent:ready`.');
     }
    }
 
    // 2. Start what is ready, within this repository's limit and the machine's.
    for(const issue of issues.filter(onlyTextDependencies))console.log(`${tag(issue.number)}: dependencies only as text ("Depende de"); add them as native \"blocked by\" relations`);
    const closed=number=>{const found=JSON.parse(run('gh',['issue','view',String(number),'-R',repo.repo,'--json','state,stateReason']));return found.state==='CLOSED'&&found.stateReason==='COMPLETED';};
-   const ready=toStart(issues,{owner:repo.owner,max:Math.min(repo.maxWorkers,running(issues)+Math.max(0,free)),closed,models:repo.models});
+   const ready=toStart(issues,{owner:repo.owner,max:Math.min(repo.maxWorkers,running(issues)+Math.max(0,free)),closed,models:repo.models,paused});
+   if(paused.size)console.log(`${repo.repo}: not starting issues for ${[...paused].join(', ')} until their limit resets`);
    if(ready.length)act('git',['-C',repo.path,'fetch','--quiet','origin',repo.base]);
    for(const issue of ready){
     const level=complexity(issue,repo.models),{provider='claudeAgent',model,effort}=repo.models[level];
@@ -96,9 +107,9 @@ function dispatch(){
     delete state[key(repo.repo,issue.number)];save();
     try{
      const args=['thread','start',repo.path,'-','--title',`#${issue.number} ${issue.title}`.slice(0,120),'--provider',provider,'--model',model];
-     if(effort)args.push('--option',`effort=${effort}`);
+     if(effort)args.push('--option',effortOption(provider,effort));
      args.push('--worktree',`origin/${repo.base}`,'--branch',branch,'--json');
-     const output=act('t3',args,{input:startPrompt(repo,issue,level)});
+     const output=act('t3',args,{input:startPrompt(repo,issue,level,provider)});
      if(dry)continue;
      const started=JSON.parse(output),thread=started.threadId??started.id??started.thread?.threadId;
      if(!thread)throw new Error('t3 returned no thread id');
@@ -124,6 +135,61 @@ function dispatch(){
    }
   }catch(error){console.error(`${repo.repo}: ${error.message}`);process.exitCode=1;}
  }
+
+ // 4. Tell the owner what needs them. A notifier that fails never stops the next pass.
+ try{reconcile({config,listed,state,show});}
+ catch(error){console.error(`reconcile: ${error.message}`);process.exitCode=1;}
+}
+
+// `t3 thread show` once per thread and pass. Undefined when T3 no longer has the thread.
+function threadShower(){
+ const seen=new Map();
+ return id=>{
+  if(!seen.has(id)){
+   try{const shown=JSON.parse(run('t3',['thread','show',id,'--messages','1','--json']));seen.set(id,shown.thread&&{...shown.thread,error:shown.error??null});}
+   catch(error){if(/not.?found|no longer available/i.test(`${error.stderr??''}${error.stdout??''}`))seen.set(id,undefined);else throw error;}
+  }
+  return seen.get(id);
+ };
+}
+
+// ---------- reconcile: notify what went wrong, once ----------
+
+// Read-only on GitHub and T3: it looks at the issues each pass already listed and notifies new events.
+// notified.json keeps the ids of events still happening, to skip the sinks on later passes. An event that stops and
+// comes back is sent again, and the board's idempotency key turns that into a no-op when it is the same event.
+function reconcile({config,listed,state,show}){
+ const send=sinks(config.notify,{dry});
+ if(!send.length)return;
+ const items=[];
+ for(const {repo,issues} of listed)for(const issue of issues){
+  if(!labels(issue).some(name=>name==='agent:running'||name==='agent:failed'))continue;
+  const entry=state[key(repo.repo,issue.number)];
+  items.push({repo:repo.repo,issue,entry,thread:entry&&show(entry.thread)});
+ }
+ const events=reconcileEvents(items),notified=readJSON(notifiedFile,{}),next={};
+ for(const event of events){
+  if(notified[event.id]){next[event.id]=notified[event.id];continue;}
+  try{
+   const results=send.map(sink=>sink(event));
+   console.log(`notify ${event.id}: ${results.join(', ')}`);
+   if(!dry)next[event.id]=new Date().toISOString();
+  }catch(error){console.error(`notify ${event.id}: ${error.message}`);process.exitCode=1;}
+ }
+ if(!dry)writeJSON(notifiedFile,next);
+}
+
+function reconcileOnly(){
+ const config=normalizeConfig(readJSON(configFile,{}));
+ const listed=config.repos.map(repo=>({repo,issues:listIssues(repo.repo)}));
+ reconcile({config,listed,state:readJSON(stateFile,{}),show:threadShower()});
+}
+
+function notifyTest(){
+ const config=normalizeConfig(readJSON(configFile,{})),send=sinks(config.notify,{dry});
+ if(!send.length){console.error(`No notify sink in ${configFile}. See README.md.`);process.exit(1);}
+ const event={id:`test:${Date.now()}`,kind:'test',text:'Prueba de la factory: si ves esto, las notificaciones llegan.'};
+ console.log(send.map(sink=>sink(event)).join(', '));
 }
 
 // ---------- install: once per machine, and again to update ----------
@@ -148,7 +214,7 @@ function install(){
 
  const here=dirname(fileURLToPath(import.meta.url));
  mkdirSync(target,{recursive:true});
- if(here!==target)for(const file of ['plan.mjs','issue-factory.mjs'])copyFileSync(join(here,file),join(target,file));
+ if(here!==target)for(const file of ['plan.mjs','notify.mjs','issue-factory.mjs'])copyFileSync(join(here,file),join(target,file));
  if(!existsSync(configFile)){writeJSON(configFile,{repos:[]});console.log(`Created ${configFile}`);}
 
  if(platform()!=='linux'){console.log(`Copied to ${target}. No systemd here: run "node ${target}/issue-factory.mjs run" every minute with your own scheduler.`);return;}
@@ -249,6 +315,6 @@ function list(){
 }
 
 const [command,...rest]=process.argv.slice(2);
-const commands={run:dispatch,install,add:()=>add(rest),list};
-if(!commands[command]){console.log('Usage: issue-factory <run|install|add|list>. See README.md next to this file.');process.exit(command?1:0);}
+const commands={run:dispatch,reconcile:reconcileOnly,'notify-test':notifyTest,install,add:()=>add(rest),list};
+if(!commands[command]){console.log('Usage: issue-factory <run|reconcile|notify-test|install|add|list>. See README.md next to this file.');process.exit(command?1:0);}
 commands[command]();

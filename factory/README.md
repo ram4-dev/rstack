@@ -58,15 +58,36 @@ Opciones: `--owner` (por defecto, el usuario de `gh`), `--max` (`none` lo saca),
 
 ## Qué hace en cada pasada
 
-1. **Retoma.** Si un thread con `agent:running` se cortó, le pide que siga desde sus artefactos, hasta 3 veces. Después pone `agent:failed`.
-2. **Arranca.** Toma los issues con `agent:ready` y un solo label de complejidad, escritos por el `owner`, cuyos bloqueos nativos de GitHub (*blocked by*) estén cerrados como completados. La línea de texto `Depende de: #N` se sigue respetando para issues viejos, pero el dispatcher avisa en el log para pasarla a la relación nativa. Arranca los más viejos primero, sin pasar el límite del repo ni el de la máquina, si los hay.
+1. **Retoma.** Si un thread con `agent:running` se cortó, le pide que siga desde sus artefactos, hasta 3 veces. Después pone `agent:failed`, con el último error del thread en el comentario. Si el proveedor cortó el turno por límite de uso y T3 dejó el thread pospuesto hasta que se renueve, espera sin gastar reintentos: T3 lo retoma solo a esa hora.
+2. **Arranca.** No arranca issues de un proveedor que está en su límite de uso. Toma los issues con `agent:ready` y un solo label de complejidad, escritos por el `owner`, cuyos bloqueos nativos de GitHub (*blocked by*) estén cerrados como completados. La línea de texto `Depende de: #N` se sigue respetando para issues viejos, pero el dispatcher avisa en el log para pasarla a la relación nativa. Arranca los más viejos primero, sin pasar el límite del repo ni el de la máquina, si los hay.
 3. **Limpia.** Cuando un issue se cierra, borra su worktree, salvo que tenga cambios sin commitear.
+4. **Avisa.** Si la config tiene `notify`, manda una notificación por cada issue que quedó en `agent:failed` (con su causa), por cada proveedor que llegó a su límite de uso y por cada issue fallido cuyo thread volvió a correr. Cada aviso sale una sola vez. `issue-factory reconcile` hace solo este paso, y `issue-factory notify-test` manda un aviso de prueba.
 
-El estado queda en `~/.local/state/issue-factory/state.json`, por `owner/name#número`. El estado del dispatcher anterior, que guardaba solo el número, se pasa solo al único repo de la config.
+## Notificaciones en un board
+
+El único destino por ahora es un board de [`@vercel/board`](https://github.com/vercel/board) compartido por Tailscale. Corre en una máquina de despliegue de la tailnet, no en la VM de los agentes. La factory publica en él con el CLI `vb`, y Tailscale la identifica como el dueño de la VM, así que no hace falta token. Su página notifica en el navegador cada mensaje que te menciona, mientras está abierta.
+
+En la máquina del board:
+
+```sh
+mkdir -p ~/.local/share/factory-board && cd ~/.local/share/factory-board
+printf '{"private":true}\n' > package.json && npm install @vercel/board@0.64.0
+# servicio de usuario que corre: vb serve --port 4100 --dir ~/.local/state/factory-board --no-open --tailscale <host>.<tailnet>.ts.net:8447
+# con Restart=always y RuntimeMaxSec=7d, porque vb serve firma su token por 30 días
+sudo tailscale serve --bg --https=8447 http://127.0.0.1:4100
+```
+
+En la VM de los agentes, solo el CLI (`npm install @vercel/board@0.64.0` y un link a `dist/cli.mjs` en `~/.local/bin/vb`) y, en la config:
+
+```json
+"notify": {"board": {"url": "https://<host>.<tailnet>.ts.net:8447/api/board", "channel": "factory", "mention": "@[tailscale:user:vos@example.com]", "cli": "/home/agents/.local/bin/vb"}}
+```
+
+`mention` va al principio de cada aviso, tal cual: `@[tailscale:user:<login>]` te nombra aunque todavía no hayas abierto el board. Los avisos salen como `factory via <vos>`, un perfil tuyo escribiendo desde otra máquina, y por eso notifican. La mayoría de los navegadores de celular no muestran notificaciones de una página sin service worker, y la del board no tiene, así que en el celu el board sirve de bandeja, pero no suena.
 
 ## Límites
 
 - **Una VM por repo.** Si dos máquinas atienden el mismo repo, pueden tomar el mismo issue a la vez. Con varias VMs, repartí los repos entre ellas.
 - **El merge y el deploy son de cada repo.** El dispatcher no mergea. El label `merge:ok`, la merge queue y la release los arma cada repo, si los quiere, y los describe en su perfil.
 
-`DRY_RUN=1` solo imprime. `issue-factory list` muestra los repos y los issues en curso.
+`DRY_RUN=1` solo imprime, también los avisos. `issue-factory list` muestra los repos y los issues en curso.
