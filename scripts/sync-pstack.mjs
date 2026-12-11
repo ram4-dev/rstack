@@ -34,9 +34,16 @@ const REWRITES=[
 ];
 const rewrite=(path,text)=>{
  let out=REWRITES.reduce((acc,[pattern,to])=>acc.replace(pattern,to),text);
- if(path==='docs/pstack-README.md')out=out.replace(/\]\(\.\//g,'](../');
+ if(path.startsWith('docs/guide/'))out=out.replace(/^!\[[^\]]*\]\(\.?\/?images\/[^)]*\)\s*$\n?/gm,'');
  return out;
 };
+
+// Upstream files that do not travel: the README duplicate of pstack and the guide's
+// illustrations, which are binaries that carry nothing a markdown reader can't get.
+const DROP=[
+ /^docs\/pstack-README\.md$/,
+ /^docs\/guide\/images\//,
+];
 
 // rstack-owned text injected into upstream Markdown at sync time, so `--check` stays green
 // and a fresh sync never drops it. Each anchor must appear exactly once.
@@ -89,6 +96,7 @@ function build(dir){
   const rule=PLACE.find(([pattern])=>pattern.test(path));
   if(!rule)continue;
   const target=rule[1](path);
+  if(DROP.some(pattern=>pattern.test(target)))continue;
   const raw=readFileSync(join(dir,path));
   const body=target.endsWith('.md')?Buffer.from(insert(target,rewrite(target,raw.toString('utf8')))):raw;
   files.set(target,{body,mode:statSync(join(dir,path)).mode&0o777});
