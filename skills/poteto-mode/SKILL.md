@@ -30,6 +30,8 @@ The remaining triggers live only here:
 - Bot review comments → judge each on its merits.
 - Long or unattended work → **show-me-your-work**.
 
+- **Formal before TDD.** When the repo's `## Perfil rstack` declares `verificar formal`, run it and get it green before you write the TDD test, because the model decides what the test may assert. When the change touches states, concurrency, or idempotency, extend the spec first with the **statechart** skill (TLA+ or Lean 4, as the repo declares) and commit it where the profile says. With no spec and none declared, say so in one line and continue.
+
 ## Principles
 
 Read the leaf skill in full for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.

@@ -19,23 +19,36 @@ rstack no tiene un flujo propio: corrés pstack. Esta skill solo agrega lo que p
 Las skills de pstack vienen dentro de este mismo plugin, copiadas de upstream por `scripts/sync-pstack.mjs`. No se cargan con la tool `Skill`: se leen del archivo.
 
 ```sh
-P=$(ls -d ~/.claude/plugins/cache/rstack/rstack/*/ | sort -V | tail -1)
+# El plugin deja el árbol en el cache de Claude Code; copiado por rulesync, en ~/.agents o ~/.claude.
+P=${RSTACK_ROOT:-$(ls -d ~/.claude/plugins/cache/rstack/rstack/*/ 2>/dev/null | sort -V | tail -1)}
+[ -n "$P" ] || P=$HOME/.agents
 ```
 
-Leé completos `$P/docs/harness/claude-code.md` (el adaptador) y `$P/skills/poteto-mode/SKILL.md`, y desde ahí todo lo que poteto-mode te pida leer. Si esos archivos no están, pará: es un bloqueo.
+Leé completo `$P/skills/poteto-mode/SKILL.md`, y desde ahí todo lo que poteto-mode te pida leer. Si no está, pará: es un bloqueo. El adaptador `$P/docs/harness/claude-code.md` sólo aplica en Claude Code: en otra herramienta seguí sin él.
 
-## 2. Resolver con pstack
+## 2. Verificación formal
+
+Va **antes** del TDD. El modelo decide qué puede afirmar el test; al revés no cierra.
+
+1. Si el perfil declara `verificar formal`, correlo y dejalo en verde antes de escribir el test o el código. Un fallo que el cambio provoca se arregla en la spec primero.
+2. Si el cambio agrega o cambia estados, concurrencia o idempotencia y el perfil declara specs, extendé la spec con `/statechart` (TLA+ o Lean 4, lo que diga el perfil), correla y commiteala donde el perfil indica, antes del primer test.
+3. Si el repo no declara `verificar formal`, no lo inventes en la sesión: comentá en el issue que el cambio lo justifica y seguí. Crear specs es una decisión del repo.
+4. Anotá el comando y su salida en el rastro de `show-me-your-work`: el verifier los busca.
+
+Sin specs declaradas, decilo en una línea y seguí.
+
+## 3. Resolver con pstack
 
 Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring, Perf issue…) y seguilo como está escrito, con `rstack:poteto-agent` para delegar y la línea de `worker.md` al principio de cada kickoff. Lo único que cambia:
 
-- **Condición de salida** (playbook Autonomous run): cada criterio de aceptación del issue verificado en la superficie real, la documentación al día, `verificar` del perfil en verde y un `PASS` de `rstack:verifier` sobre el HEAD final.
+- **Condición de salida** (playbook Autonomous run): cada criterio de aceptación del issue verificado en la superficie real, la documentación al día, `verificar` del perfil en verde, `verificar formal` en verde cuando el perfil lo declare, y un `PASS` de `rstack:verifier` sobre el HEAD final.
 - **Documentación:** la rama del issue actualiza los README que el cambio deja viejos, aunque el issue no lo pida: el del paquete o módulo que toca y, en el README raíz, la fila de la pieza en la tabla de estado y cualquier frase general que ya no sea cierta («todavía no está», «pendiente»). Va en un commit de la misma rama, antes del verifier.
-- **Kickoffs:** pasá los comandos de `verificar` y lo `prohibido` del perfil, y el número del issue para que el delegado lea los criterios de ahí.
+- **Kickoffs:** pasá los comandos de `verificar`, los de `verificar formal` si el perfil los declara, y lo `prohibido` del perfil, y el número del issue para que el delegado lea los criterios de ahí.
 - **Modelos:** si existe `~/.claude/rules/pstack-models.md`, manda. Si no, para delegar código usá el modelo que el perfil asigna a la complejidad del issue.
 - **Preguntas:** solo una decisión de producto, o de dinero, datos, permisos o seguridad, que ningún prototipo resuelve. Poné el label `pregunta` del perfil, sacá `trabajando` y preguntá con `AskUserQuestion`. Con la respuesta, volvé a `trabajando`. Todo lo demás lo decidís y lo anotás en el rastro de `show-me-your-work`.
 - **Nunca** mergees por fuera de `merge` del perfil, ni despliegues, toques producción o secretos, ni corras lo `prohibido`. Si un cambio necesario está en una ruta prohibida, es un bloqueo.
 
-## 3. Review adversarial
+## 4. Review adversarial
 
 Es obligatorio y no lo controla esta skill sino un hook de rstack: sin un `PASS` de `rstack:verifier` corrido con Opus sobre el HEAD actual, el hook niega abrir la PR, pasarla a `review` y mergearla. Si te niega algo, no busques otro camino: corré el verifier.
 
@@ -44,7 +57,7 @@ Es obligatorio y no lo controla esta skill sino un hook de rstack: sin un `PASS`
 3. `FAIL`: cada hallazgo vuelve a un delegado nuevo, se commitea el arreglo y corre un verifier nuevo sobre el HEAD nuevo. Un HEAD con un `FAIL` queda bloqueado: no se puede volver a tirar el review sin cambiar el código.
 4. Si el mismo hallazgo sobrevive a 3 arreglos, aplicá Attack the Premise. Si después sigue igual, es un bloqueo.
 
-## 4. PR
+## 5. PR
 
 Seguí el playbook Opening a PR, con el formato de `worker.md`:
 
@@ -52,7 +65,7 @@ Seguí el playbook Opening a PR, con el formato de `worker.md`:
 - `Verification`: una fila por criterio de aceptación con la evidencia real, la línea del veredicto (`VEREDICTO: PASS`, HEAD y modelo) y cómo probarlo con `probar la PR` del perfil.
 - Linkeá la PR al thread. En el issue: label `review` y sacá `trabajando`.
 
-## 5. Aceptación
+## 6. Aceptación
 
 Esto es lo único en que rstack se aparta de pstack.
 

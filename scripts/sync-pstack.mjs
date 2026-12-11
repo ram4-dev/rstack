@@ -38,6 +38,25 @@ const rewrite=(path,text)=>{
  return out;
 };
 
+// rstack-owned text injected into upstream Markdown at sync time, so `--check` stays green
+// and a fresh sync never drops it. Each anchor must appear exactly once.
+const INSERTS=[
+ {
+  into:'skills/poteto-mode/SKILL.md',
+  before:'\n## Principles\n',
+  text:`
+- **Formal before TDD.** When the repo's \`## Perfil rstack\` declares \`verificar formal\`, run it and get it green before you write the TDD test, because the model decides what the test may assert. When the change touches states, concurrency, or idempotency, extend the spec first with the **statechart** skill (TLA+ or Lean 4, as the repo declares) and commit it where the profile says. With no spec and none declared, say so in one line and continue.
+`,
+ },
+];
+const insert=(path,text)=>{
+ for(const entry of INSERTS.filter(candidate=>candidate.into===path)){
+  if(!text.includes(entry.before))throw new Error(`sync-pstack: anchor not found in ${path}: ${JSON.stringify(entry.before)}`);
+  text=text.replace(entry.before,entry.text+entry.before);
+ }
+ return text;
+};
+
 const args=process.argv.slice(2);
 const flag=name=>{const i=args.indexOf(name);return i<0?null:args[i+1];};
 const check=args.includes('--check');
@@ -71,7 +90,7 @@ function build(dir){
   if(!rule)continue;
   const target=rule[1](path);
   const raw=readFileSync(join(dir,path));
-  const body=target.endsWith('.md')?Buffer.from(rewrite(target,raw.toString('utf8'))):raw;
+  const body=target.endsWith('.md')?Buffer.from(insert(target,rewrite(target,raw.toString('utf8')))):raw;
   files.set(target,{body,mode:statSync(join(dir,path)).mode&0o777});
  }
  return files;
