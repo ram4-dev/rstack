@@ -7,6 +7,7 @@
 | [`/rstack:poteto-mode`](skills/poteto-mode/SKILL.md) y el resto de las skills de pstack | El estilo de trabajo y los playbooks (Feature, Bug fix, Babysit…), con los delegados `rstack:poteto-agent` y `rstack:comment-sicko`. Vienen de upstream sin tocar, salvo el prefijo: ver [Traer cambios de pstack](#traer-cambios-de-pstack). |
 | [`/rstack:plan-issues`](skills/plan-issues/SKILL.md) | Dimensiona un problema y decide si se hace en la sesión o en issues. Un cambio acoplado tiene un solo dueño; el contrato compartido va primero, como código. Las dependencias son relaciones *blocked by* nativas de GitHub. |
 | [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue con el playbook de poteto-mode que corresponda y lo lleva hasta merge-ready. |
+| [`/rstack:vault-env`](skills/vault-env/SKILL.md) | Da secretos a un proyecto o a un proceso desde la Secret Vault sin que los valores pasen por el contexto: `vault-env` para el `.env` o el proceso, y el uso opaco por MCP o `/api/use` cuando el secreto se usa y no se copia. |
 | [`rstack:verifier`](agents/verifier.md) | Review adversarial con Opus: intenta romper cada criterio de aceptación sobre el HEAD y termina con `VEREDICTO: PASS` o `FAIL`. |
 | [`hooks/`](hooks/hooks.json) | Hace obligatorio al verifier (ver abajo). |
 | [`factory/`](factory/README.md) | `issue-factory`: en una VM, convierte issues con `agent:ready` de uno o varios repos en threads de T3 Code que corren el worker. |
