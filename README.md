@@ -1,6 +1,8 @@
 # rstack
 
-[pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto y nuestro flujo de issues, en un plugin de Claude Code. **rstack no tiene flujo propio:** el agente corre `poteto-mode` y sus playbooks tal como vienen de upstream; rstack agrega cómo partimos el trabajo, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
+Un fork de [pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto con nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene flujo propio:** el agente corre `poteto-mode` y sus playbooks. rstack agrega cómo partimos el trabajo, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
+
+Es un fork congelado: el texto adaptado de pstack se edita acá y no se sincroniza con upstream. Atribuciones y licencias en [`NOTICE.md`](NOTICE.md).
 
 ```sh
 claude plugin marketplace add ram4-dev/rstack
@@ -46,24 +48,7 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 ## Cambiar rstack
 
 1. Editá en una rama y subí `version` en [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json): Claude Code solo ve una actualización si cambia la versión.
-2. Validá: `node scripts/sync-pstack.mjs --check`, `node scripts/check-docs.mjs`, `node --test factory/test/*.test.mjs hooks/test/*.test.mjs`.
-3. Después del merge, en cada máquina: `claude plugin marketplace update rstack && claude plugin update rstack@rstack`, y reiniciá Claude Code.
+2. Validá: `node scripts/check-docs.mjs`, `node --test factory/test/*.test.mjs hooks/test/*.test.mjs` y `claude plugin validate .`.
+3. Abrí la PR. Después del merge, en cada máquina: `claude plugin marketplace update rstack && claude plugin update rstack@rstack`, y reiniciá Claude Code.
 
-Tres trampas que el CI ya no deja pasar:
-
-- **Texto propio dentro de un archivo de upstream** va como entrada en `INSERTS` de [`scripts/sync-pstack.mjs`](scripts/sync-pstack.mjs), no editando el archivo: el sync lo reinyecta y `--check` compara contra el resultado con la inyección aplicada.
-- **Lo que no viaja** va en `DROP` del mismo script, y el archivo lo borra el sync. Hoy descarta el README de pstack y las ilustraciones del guide.
-- **Skill nueva** necesita frontmatter con `name` igual al directorio y `description`; los links relativos tienen que existir y el repo no trackea capturas ni carpetas de planes. Todo eso lo verifica [`scripts/check-docs.mjs`](scripts/check-docs.mjs).
-
-No edites a mano [`pstack.lock.json`](pstack.lock.json): es la lista de archivos de upstream y el check falla si no coincide.
-
-## Traer cambios de pstack
-
-```sh
-git switch -c sync/pstack-$(date +%Y%m%d)
-node scripts/sync-pstack.mjs          # o --ref <commit de cursor/plugins>
-```
-
-El script copia `harness/pstack/claude-code` de [cursor/plugins](https://github.com/cursor/plugins) y renombra solo lo que identifica al plugin: `pstack:` pasa a `rstack:`, y `pstack@cursor-plugins` y el marketplace pasan a `rstack`. Si upstream empieza a traer un archivo con el nombre de uno nuestro, se niega y te lo dice. Después: revisá el diff, subí `version` y abrí la PR.
-
-Atribuciones y licencias de lo adaptado: [`NOTICE.md`](NOTICE.md).
+Las convenciones las verifica [`scripts/check-docs.mjs`](scripts/check-docs.mjs) en CI, no este documento: frontmatter de cada skill (`name` igual al directorio y `description`), links relativos que resuelven, la config de [`vps/`](vps/README.md) sin nombres inexistentes, nada de capturas ni carpetas de planes, y la atribución a pstack en su lugar.

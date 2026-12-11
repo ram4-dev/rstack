@@ -2,7 +2,6 @@
 
 **You own the plan, not the code. The plan is a checklist an owner runs box by box and the operator audits from the evidence.** The plan is the deliverable. Do not implement.
 
-
 **The plan is not a repo file.** Write it under the scratch directory and hand back its path. Never commit it and never add it to `docs/`: the repo tracks issues, code and tests, not plans.
 
 1. When the change is one or two files with an obvious approach, skip the plan. Say so and stop.

@@ -15,9 +15,6 @@ jobs:
         with:
           node-version: 22
 
-      - name: pstack tree matches pstack.lock.json
-        run: node scripts/sync-pstack.mjs --check
-
       - name: Docs, skills, links and artifacts
         run: node scripts/check-docs.mjs
 

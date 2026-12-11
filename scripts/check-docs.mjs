@@ -71,15 +71,11 @@ for (const file of tracked) {
   if (/(^|\/)(plans?|\.plans?)\//.test(file)) fail(file, 'carpeta de planes commiteada');
 }
 
-// 5. El lock y el árbol coinciden, y lo que el sync descarta no está en disco.
-const lock = JSON.parse(read('pstack.lock.json'));
-for (const file of lock.files) if (!existsSync(join(ROOT, file))) fail(file, 'está en pstack.lock.json pero no en disco');
-const sync = read('scripts/sync-pstack.mjs');
-const drop = [...sync.matchAll(/^\s*(\/\^[^\n]*?\/),?$/gm)].map(([, pattern]) => pattern);
-for (const pattern of drop) {
-  const regex = new RegExp(pattern.slice(1, -1));
-  for (const file of tracked) if (regex.test(file)) fail(file, `el sync lo descarta (${pattern})`);
+// 5. La atribución sobrevive: el texto adaptado de pstack no se borra sin dejar la licencia.
+for (const file of ['NOTICE.md', 'LICENSE-pstack']) {
+  if (!existsSync(join(ROOT, file))) fail(file, 'falta la atribución a pstack');
 }
+if (!/pstack/i.test(read('NOTICE.md'))) fail('NOTICE.md', 'no menciona pstack');
 
 if (problems.length) {
   console.error(`check-docs: ${problems.length} problema(s)`);

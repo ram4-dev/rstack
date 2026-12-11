@@ -4,7 +4,7 @@ rstack incluye y adapta texto de estos proyectos. Sus licencias siguen aplicando
 
 | Origen | Licencia | Qué adapta rstack |
 |---|---|---|
-| [pstack](https://github.com/cursor/plugins/tree/main/pstack), © 2026 Lauren Tan (poteto) | MIT, texto completo en [`LICENSE-pstack`](LICENSE-pstack) | Todo lo que lista [`pstack.lock.json`](pstack.lock.json): skills, agentes `poteto-agent` y `comment-sicko`, y `docs/`, copiados por `scripts/sync-pstack.mjs` con el prefijo del plugin cambiado de `pstack:` a `rstack:`. Además, `skills/plan-issues` adapta el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`; `skills/issue-worker` delega en `poteto-mode` y sus playbooks; `agents/verifier` adapta la regla de veredicto independiente del playbook Shipping y el criterio de bloqueo del playbook Autopilot-full. |
+| [pstack](https://github.com/cursor/plugins/tree/main/pstack), © 2026 Lauren Tan (poteto) | MIT, texto completo en [`LICENSE-pstack`](LICENSE-pstack) | Las skills de `skills/` salvo `issue-worker`, `plan-issues` y `vault-env`, los agentes `poteto-agent` y `comment-sicko`, y `docs/`, adaptados con el prefijo del plugin cambiado de `pstack:` a `rstack:`. Es un fork congelado: el texto vive acá y no se sincroniza con upstream. Además, `skills/plan-issues` adapta el playbook Multi-phase plan y el checkpoint de paralelismo del playbook Feature de `poteto-mode`; `skills/issue-worker` delega en `poteto-mode` y sus playbooks; `agents/verifier` adapta la regla de veredicto independiente del playbook Shipping y el criterio de bloqueo del playbook Autopilot-full. |
 
 Licencia de pstack, completa:
 
