@@ -1,6 +1,6 @@
 {
   "name": "rstack",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "pstack de poteto más el flujo de issues de ram4-dev: dimensionar y partir en issues con un solo dueño por cambio acoplado, y un worker que resuelve cada issue con poteto-mode y un review adversarial con Opus que un hook hace obligatorio.",
   "author": {
     "name": "ram4-dev"
@@ -8,5 +8,13 @@
   "homepage": "https://github.com/ram4-dev/rstack",
   "repository": "https://github.com/ram4-dev/rstack",
   "license": "MIT",
-  "keywords": ["rstack", "pstack", "poteto-mode", "issues", "workflow", "subagents", "review"]
+  "keywords": [
+    "rstack",
+    "pstack",
+    "poteto-mode",
+    "issues",
+    "workflow",
+    "subagents",
+    "review"
+  ]
 }

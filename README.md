@@ -1,12 +1,15 @@
 # rstack
 
-[pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto y nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene un flujo propio:** el agente corre `poteto-mode` y sus playbooks tal como vienen de upstream. rstack solo agrega cómo partimos el trabajo en issues, quién los toma, un review adversarial obligatorio y cómo se acepta la PR.
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto y nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene un flujo propio:** el agente corre `poteto-mode` y sus playbooks tal como vienen de upstream. rstack agrega cómo partimos el trabajo en issues, quién los toma, la verificación formal antes del TDD, un review adversarial obligatorio y cómo se acepta la PR.
 
 | Pieza | Para qué |
 |---|---|
-| [`/rstack:poteto-mode`](skills/poteto-mode/SKILL.md) y el resto de las skills de pstack | El estilo de trabajo y los playbooks (Feature, Bug fix, Babysit…), con los delegados `rstack:poteto-agent` y `rstack:comment-sicko`. Vienen de upstream sin tocar, salvo el prefijo: ver [Traer cambios de pstack](#traer-cambios-de-pstack). |
+| [`/rstack:poteto-mode`](skills/poteto-mode/SKILL.md) y el resto de las skills de pstack | El estilo de trabajo y los playbooks (Feature, Bug fix, Babysit…), con los delegados `rstack:poteto-agent` y `rstack:comment-sicko`. Vienen de upstream sin tocar, salvo el prefijo y el bloque de verificación formal que inyecta el sync: ver [Traer cambios de pstack](#traer-cambios-de-pstack). |
 | [`/rstack:plan-issues`](skills/plan-issues/SKILL.md) | Dimensiona un problema y decide si se hace en la sesión o en issues. Un cambio acoplado tiene un solo dueño; el contrato compartido va primero, como código. Las dependencias son relaciones *blocked by* nativas de GitHub. |
 | [`/rstack:issue-worker`](skills/issue-worker/SKILL.md) | Resuelve un issue con el playbook de poteto-mode que corresponda y lo lleva hasta merge-ready. |
+| [`/rstack:statechart`](skills/statechart/SKILL.md) | Verificación formal antes del TDD: corre un modelo TLA+ con TLC o una prueba Lean 4 y reporta el contraejemplo. Es del worker. |
+| [`/rstack:create-formal-verification-skill`](skills/create-formal-verification-skill/SKILL.md) | Genera la spec y el comando de un repo que todavía no tiene verificación formal. |
+| [`/rstack:reframe`](skills/reframe/SKILL.md), [`/rstack:sharpen`](skills/sharpen/SKILL.md), [`/rstack:in-your-own-words`](skills/in-your-own-words/SKILL.md) | Las tres del captain: nombrar el problema con el vocabulario del campo, hacer la tarea más profunda en vez de más grande, y devolver el objetivo con otras palabras antes de escribir un issue. |
 | [`/rstack:vault-env`](skills/vault-env/SKILL.md) | Da secretos a un proyecto o a un proceso desde la Secret Vault sin que los valores pasen por el contexto: `vault-env` para el `.env` o el proceso, y el uso opaco por MCP o `/api/use` cuando el secreto se usa y no se copia. |
 | [`rstack:verifier`](agents/verifier.md) | Review adversarial con Opus: intenta romper cada criterio de aceptación sobre el HEAD y termina con `VEREDICTO: PASS` o `FAIL`. |
 | [`hooks/`](hooks/hooks.json) | Hace obligatorio al verifier (ver abajo). |
@@ -17,6 +20,25 @@
 En violeta, el dueño; en verde, lo que es pstack sin cambios; en naranja, lo que agrega rstack; en azul, GitHub; en rojo, los hooks deterministas.
 
 ![Flujo de rstack: planificar, despachar, resolver, review adversarial y aceptar, desde que se crea el issue hasta el merge de la PR](docs/flujo.svg)
+
+### Quién corre qué
+
+El mismo plugin sirve a dos roles, y cada uno carga lo que necesita.
+
+**Captain** — en la VM del despacho, con Claude Code. Dimensiona, parte y despacha: `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` y `factory/`. No corre playbooks: no hace TDD, no corre la verificación formal y no toca la PR. Le alcanza con el contrato del perfil (labels, `verificar`, `verificar formal`, `merge`) para despachar y aceptar.
+
+**Worker** — la sesión que toma un issue y lo lleva hasta el merge: `issue-worker`, `poteto-mode` con sus playbooks y sus principios, `tdd`, `architect`, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` con los hooks al final.
+
+### Formal antes del TDD
+
+Así como cada cambio pasa por TDD y por CI, cada cambio que toca estados pasa por su modelo. El orden no es negociable: el modelo decide qué puede afirmar el test.
+
+1. El repo declara sus specs y el comando en la clave `verificar formal` de su `## Perfil rstack`: qué herramienta (TLA+ con TLC, o Lean 4), qué archivo, y si corre siempre o solo cuando el cambio toca estados, concurrencia o idempotencia.
+2. El worker lo corre **antes** de escribir el test, en el paso 2 de [`issue-worker`](skills/issue-worker/SKILL.md). Si el cambio agrega o cambia estados, extiende la spec con `/statechart` y la commitea primero.
+3. Es parte de la condición de salida, y `rstack:verifier` corre el comando sobre el HEAD: una spec que el cambio deja vieja es bloqueante.
+4. Un repo sin specs no las inventa en la sesión: el worker lo comenta en el issue y sigue. Crear el modelo es una decisión del repo, y para eso está `create-formal-verification-skill`.
+
+TLC necesita Java y el primer run lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la versión que pinche la spec. Un repo que declara `verificar formal` tiene que tener esa toolchain en la máquina donde corre el worker.
 
 ## El review adversarial es obligatorio
 
@@ -67,6 +89,8 @@ Un repo que los habilitaba en `.claude/settings.json` (`extraKnownMarketplaces.c
    ```
 
    y reiniciá Claude Code.
+
+El texto propio que va dentro de un archivo de upstream (hoy el bloque de verificación formal en `poteto-mode`) se agrega como entrada en `INSERTS` de `scripts/sync-pstack.mjs`, no editando el archivo a mano: el sync lo vuelve a inyectar y `--check` compara contra el resultado con la inyección aplicada.
 
 No edites a mano los archivos de [`pstack.lock.json`](pstack.lock.json): son de upstream y el check de CI falla si cambian.
 
