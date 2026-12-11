@@ -55,6 +55,14 @@ const INSERTS=[
 - **Formal before TDD.** When the repo's \`## Perfil rstack\` declares \`verificar formal\`, run it and get it green before you write the TDD test, because the model decides what the test may assert. When the change touches states, concurrency, or idempotency, extend the spec first with the **statechart** skill (TLA+ or Lean 4, as the repo declares) and commit it where the profile says. With no spec and none declared, say so in one line and continue.
 `,
  },
+ {
+  into:'skills/poteto-mode/playbooks/multi-phase-plan.md',
+  before:'\n1. When the change is one or two files',
+  text:`
+
+**The plan is not a repo file.** Write it under the scratch directory and hand back its path. Never commit it and never add it to \`docs/\`: the repo tracks issues, code and tests, not plans.
+`,
+ },
 ];
 const insert=(path,text)=>{
  for(const entry of INSERTS.filter(candidate=>candidate.into===path)){
