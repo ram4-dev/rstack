@@ -25,7 +25,7 @@ rulesync install && rulesync generate
 
 El config vive en la máquina porque rulesync lee su `rulesync.jsonc` del directorio actual y escribe `.rulesync/` ahí: esas 8 líneas son lo único local, y todo lo demás viene del repo.
 
-`ref` apunta al tag `v1.2.0`, así que una VPS queda pineada a una versión que se mueve sólo cuando alguien la mueve. Para subirla: se taggea la release y se cambia el `ref` acá, en un PR.
+`ref` apunta al tag `v1.3.0`, así que una VPS queda pineada a una versión que se mueve sólo cuando alguien la mueve. Para subirla: se taggea la release y se cambia el `ref` acá, en un PR.
 
 ## Antes de correrlo en una máquina que ya tiene config
 

@@ -10,14 +10,14 @@
     {
       "source": "https://github.com/ram4-dev/rstack",
       "transport": "git",
-      "ref": "v1.2.0",
+      "ref": "v1.3.0",
       "rulesPath": "vps/rules",
       "rules": ["*"]
     },
     {
       "source": "https://github.com/ram4-dev/rstack",
       "transport": "git",
-      "ref": "v1.2.0",
+      "ref": "v1.3.0",
       "path": "skills",
       "skills": [
       "principle-attack-the-premise", "principle-boundary-discipline", "principle-build-the-lever", "principle-encode-lessons-in-structure",
