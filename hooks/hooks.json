@@ -1,20 +1,35 @@
 {
-  "description": "rstack: sin un PASS de rstack:verifier con Opus sobre el HEAD actual no se abre, no se pasa a review ni se mergea la PR de una rama agent/issue-*",
+  "description": "rstack: sin un PASS de rstack:verifier con Opus sobre el HEAD actual no se abre, no se pasa a review ni se mergea la PR de una rama agent/issue-*; y sin una aceptación firmada por el rol de diseño no se acepta un cambio bajo .ael/",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "^(Bash|Agent|Task|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__pull_request_(create|merge))$",
-        "hooks": [{"type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" pre"}]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" pre"
+          }
+        ]
       }
     ],
     "SubagentStop": [
       {
-        "hooks": [{"type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" record"}]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" record"
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "hooks": [{"type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" stop"}]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" stop"
+          }
+        ]
       }
     ]
   }

@@ -41,6 +41,49 @@ No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `
 
 `RSTACK_GATE=1` lo activa en cualquier rama y `RSTACK_GATE=0` lo apaga.
 
+## El spec de AEL lo acepta el diseño, y se nota
+
+En un repo con `.ael/`, aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los cuatro comandos que aceptan son `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit`, y ninguno se gatea por rama ni por nombre de agente: un agente puede escribir una rama y puede decir cómo se llama. Se gatean por firma.
+
+- `.rstack/ael/allowed_signers` tiene las claves públicas del rol de diseño, y viaja en el repo.
+- La privada vive donde no llega un worker: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el entorno de diseño.
+- `node hooks/ael-accept.mjs sign` firma el hash del contenido de `.ael/` y escribe `accept.json` y `accept.json.sig`. El recibo se commitea con el cambio de spec.
+- Antes de dejar pasar cualquiera de los cuatro comandos, el hook verifica esa firma contra el `.ael/` que hay en disco. Si alguien editó el spec después de firmar, el hash no cierra y no pasa.
+- En CI, como el recibo está commiteado, `node hooks/ael-accept.mjs verify` es un paso obligatorio más, junto a `ael diff --fail-on-breaking`.
+
+La aceptación no necesita ramas propias ni un merge que la publique: es un artefacto firmado que viaja con el cambio, y la identidad de quien acepta está en la clave, no en una etiqueta.
+
+Lo único que no se puede saltear es el paso de CI. El hook es local y se puede esquivar escribiendo el comando de otra forma; la firma no, porque la valida una pública y el worker no tiene la privada.
+
+### Cada repo tiene sus claves
+
+rstack trae los comandos y las reglas, no las identidades. Cada repo que adopta AEL tiene su `.rstack/ael/allowed_signers` con sus firmantes, su recibo y sus claves: podés tener una clave por repo, una por equipo, o una sola para todos, y rotarlas sin tocar rstack. El repo donde corrés el comando es el que manda, y no hay estado global.
+
+El recibo también lleva el remoto del repo donde se firmó, así que una aceptación no sirve en otro repo aunque el `.ael/` sea idéntico.
+
+### Que la privada no esté al alcance del worker se verifica
+
+Ningún software puede saber quién tiene una clave: eso se resuelve donde vive. Lo que sí se puede es comprobarlo, y para eso está el audit, que enumera las claves privadas alcanzables desde este entorno y las cruza con `allowed_signers`:
+
+```sh
+node hooks/ael-accept.mjs audit --expect absent     # en el worker: falla si puede firmar
+node hooks/ael-accept.mjs audit --expect present    # en la máquina de diseño
+```
+
+El worker lo corre como preflight (paso 0 de `issue-worker`) y la provisión de la máquina puede exigirlo antes de arrancar. Si dice que puede firmar, la separación es de mentira: la privada está en el mismo usuario o en la misma máquina.
+
+## Dónde vive la clave privada
+
+Tres niveles, de menor a mayor garantía:
+
+- **Archivo**: `~/.ssh/ael_design` con permisos 600. Simple, y cualquier proceso del mismo usuario puede leerla.
+
+En esta org la privada vive en dos lugares y en ningún otro: la Mac de Rama, y **pve**, donde viven los Captains y nunca un worker. `allowed_signers` lista las dos, cada una con su principal (`rama` y `captain-<proyecto>`), así que cualquiera de los dos acepta un cambio de spec y el recibo dice cuál fue. Una VPS de workers no tiene ninguna de las dos.
+- **Agente SSH**: la privada vive en `ssh-agent`, el llavero de macOS o 1Password, y se firma con `ssh-keygen -Y sign -f ~/.ssh/ael_design.pub`. Con passphrase, la clave se desbloquea una vez por sesión con `ssh-add` y el agente firma sin verla.
+- **Hardware**: `ssh-keygen -t ed25519-sk` con una llave física. La privada nunca existe fuera del token y cada firma pide un toque.
+
+Para rotar, no borres la línea: vencé la clave vieja con `valid-before="AAAA-MM-DD"` en `allowed_signers`, porque borrarla invalida también los recibos ya commiteados.
+
 ## Formal antes del TDD
 
 Cada cambio que toca estados pasa por su modelo antes de tener test, porque el modelo decide qué puede afirmar el test. El repo declara herramienta, archivo y cuándo corre en la clave `verificar formal` de su perfil; el worker lo corre en el paso 2 de [`issue-worker`](skills/issue-worker/SKILL.md) y el verifier lo repite sobre el HEAD. Sin specs declaradas no se inventan en la sesión: se comenta en el issue y se sigue.
