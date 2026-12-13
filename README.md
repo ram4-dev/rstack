@@ -21,13 +21,14 @@ claude plugin install rstack@rstack
 | El despacho en una VM | [`factory/`](factory/README.md) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
+| Probar un flujo que pide email o varios usuarios | [`agentmail`](skills/agentmail/SKILL.md) |
 | Qué correr en cada rol | [Quién corre qué](#quién-corre-qué) |
 
 ## Quién corre qué
 
 **Captain**: en la VM del despacho, con Claude Code. `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` y `factory/`. No corre playbooks, ni TDD, ni verificación formal, ni toca la PR.
 
-**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final.
+**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`.
 
 ## El review adversarial es obligatorio
 
