@@ -56,10 +56,11 @@ const ssh=(args,options)=>execFileSync('ssh-keygen',args,{...options,stdio:['pip
 
 // Verifica la firma sobre el `.ael/` que hay ahora en el disco.
 export function verifyReceipt(repoDir){
+ const current=treeHash(repoDir);
+ // Sin `.ael/` no hay nada que aceptar: el repo todavía no adoptó AEL.
+ if(!current)return {valid:true,none:true};
  const receipt=readReceipt(repoDir);
  if(!receipt)return {valid:false,reason:noReceipt};
- const current=treeHash(repoDir);
- if(!current)return {valid:false,reason:'No hay `.ael/` en este repo.'};
  if(receipt.tree!==current)return {valid:false,reason:'El `.ael/` cambió después de la firma.'};
  const currentRepo=repoId(repoDir);
  if(receipt.repo&&currentRepo&&receipt.repo!==currentRepo)return {valid:false,reason:`El recibo se firmó para \`${receipt.repo}\`, no para \`${currentRepo}\`.`};
