@@ -13,6 +13,7 @@ Si el archivo o la sección no existen, usá los valores por defecto y decilo en
 | `verificar` | Comandos de typecheck, lint, build, tests unitarios y E2E. | Los de `AGENTS.md` o los scripts del manifiesto del proyecto |
 | `verificar formal` | Las specs formales del repo (TLA+ o Lean 4), el comando que las corre y cuándo: siempre, o sólo cuando el cambio toca estados, concurrencia o idempotencia. Corre **antes** del TDD, porque el modelo decide qué puede afirmar el test. Es del worker, no del captain. | Ninguno: sin specs no se corre, y se dice en una línea |
 | `UI` | Anchos a probar, guías de diseño y dónde guardar capturas. | Sin requisitos extra |
+| `chat de diseño` | Identificador del proyecto en Agent Notifications, por ejemplo `twitch-predict`. El Captain indica si el issue requiere revisión de diseño. | Desactivado |
 | `probar la PR` | Cómo la prueba el dueño. | `gh pr checkout <PR>` |
 | `merge` | Cómo entra la PR a `main` (por ejemplo, encolarla en la merge queue) y si espera algo antes, como el OK del dueño. Si no dice que espera, el worker lo hace al abrir la PR. | Nunca mergees: lo hace el dueño |
 | `checks a ignorar` | Checks de CI que fallan siempre por motivos ajenos. | Ninguno |
