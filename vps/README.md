@@ -51,3 +51,13 @@ Desde ese momento las VPS lo toman en la próxima corrida del cron, sin tocar ni
 ## Antes de correrlo en una máquina que ya tiene config
 
 `delete` va en `false` a propósito. Con `true`, rulesync barre del directorio de skills de cada target todo lo que esa corrida no generó, y no distingue un skill instalado por otro instalador de uno viejo. Además, si `~/.claude/CLAUDE.md` es un symlink o un archivo que puso la imagen de la máquina (como en instabox), rulesync escribe a través y se lo come: importá ese contenido al árbol antes, o activá `preserveUnmanagedRuleContent`.
+
+## MCP de Agent Notifications
+
+El sync baja `mcp/` del canal y lo deja en `~/.aiglobal/mcp/`:
+
+- `agent-notifications.mjs` es el servidor ya compilado: no clona ni compila nada en la máquina;
+- `an-mcp.mjs` resuelve la clave del agente (`AN_KEY` o `~/.config/agent-notifications/<agente>.key`), pone `AN_URL` y arranca;
+- `mcp-config.mjs` escribe la configuración de Claude Code, Codex y OpenCode, cada uno con su `AN_AGENT`.
+
+Una máquina nueva sólo necesita sus claves, una por cliente, creadas desde la app; el sync no las toca. La config de cada cliente se reescribe en cada corrida y no pisa otros servidores MCP.

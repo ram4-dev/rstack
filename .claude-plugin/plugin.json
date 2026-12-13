@@ -16,5 +16,13 @@
     "workflow",
     "subagents",
     "review"
-  ]
+  ],
+  "mcpServers": {
+    "agent-notifications": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/an-mcp.mjs"
+      ]
+    }
+  }
 }

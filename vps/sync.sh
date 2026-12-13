@@ -51,3 +51,24 @@ if command -v claude >/dev/null 2>&1; then
   claude plugin marketplace update rstack >/dev/null 2>&1 && log "plugin: marketplace al día"
   claude plugin update rstack@rstack >/dev/null 2>&1 && log "plugin: rstack actualizado"
 fi
+
+# MCP de Agent Notifications: el bundle y el lanzador viajan con el canal, así entra en cada
+# corrida igual que las reglas. La clave del agente vive en la máquina, no en el repo.
+MCP_DIR="$AIGLOBAL/mcp"
+mkdir -p "$MCP_DIR"
+for file in agent-notifications.mjs an-mcp.mjs; do
+  if curl -fsSL "https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/mcp/$file" -o "$MCP_DIR/$file.next"; then
+    if cmp -s "$MCP_DIR/$file.next" "$MCP_DIR/$file" 2>/dev/null; then
+      rm -f "$MCP_DIR/$file.next"
+    else
+      mv "$MCP_DIR/$file.next" "$MCP_DIR/$file"
+      log "mcp: $file actualizado"
+    fi
+  else
+    rm -f "$MCP_DIR/$file.next"
+  fi
+done
+if [ -f "$MCP_DIR/an-mcp.mjs" ] && command -v node >/dev/null 2>&1; then
+  curl -fsSL "https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/mcp/mcp-config.mjs" -o "$MCP_DIR/mcp-config.mjs" \
+    && node "$MCP_DIR/mcp-config.mjs" "$MCP_DIR/an-mcp.mjs" | sed 's/^/  /'
+fi
