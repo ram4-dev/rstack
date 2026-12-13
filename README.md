@@ -19,6 +19,7 @@ claude plugin install rstack@rstack
 | Las claves por repo (labels, `verificar`, `verificar formal`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
 | El despacho en una VM | [`factory/`](factory/README.md) |
+| Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
