@@ -7,6 +7,12 @@ description: Conversar sobre el diseño AEL de un issue en Agent Notifications, 
 
 Usá [Agent Notifications](https://github.com/ram4-dev/agent-notifications#conversaciones-por-issue), no el cliente directo del Board. El proyecto sale de `chat de diseño` del perfil, el repo y el número del issue del despacho. Usá siempre esa terna. No hay una conversación por intento.
 
+## Dónde está configurado
+
+Con rstack, el MCP viene instalado: el plugin lo declara y el sync de las VPS lo deja en Claude Code, Codex y OpenCode apuntando a `~/.aiglobal/mcp/an-mcp.mjs`. No hace falta agregar el servidor a mano ni clonar el repo de Agent Notifications en la máquina.
+
+Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `opencode`) y su clave en `~/.config/agent-notifications/<agente>.key`. Si el servidor no arranca, el primer mensaje del lanzador dice qué archivo falta: eso se pide al Captain, no se resuelve copiando la clave de otra máquina.
+
 ## Antes de publicar
 
 El CLI `an` o el MCP de Agent Notifications deben incluir chat. Requieren `AN_URL` y `AN_KEY` del agente, con su nombre habilitado para el proyecto en `AN_CHAT_PROJECTS` del gateway. No imprimas claves ni uses una del owner. Si falta acceso o el servicio no responde, avisá al Captain por el canal directo. No des por aprobado el diseño.
