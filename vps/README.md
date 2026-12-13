@@ -36,9 +36,9 @@ En la máquina se instala una sola cosa, [`sync-bootstrap.sh`](sync-bootstrap.sh
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ram4-dev/rstack/vps-live/vps/sync-bootstrap.sh -o ~/.aiglobal/sync.sh
 chmod +x ~/.aiglobal/sync.sh
-( crontab -l 2>/dev/null | grep -v 'aiglobal/sync.sh'; \
-  echo "17 4 * * * $HOME/.aiglobal/sync.sh >> $HOME/.aiglobal/sync.log 2>&1"; \
-  echo "@reboot $HOME/.aiglobal/sync.sh >> $HOME/.aiglobal/sync.log 2>&1" ) | crontab -
+printf '17 4 * * * %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n@reboot %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n' \
+  "$HOME" "$HOME" "$HOME" "$HOME" > /tmp/rstack-cron
+crontab /tmp/rstack-cron && crontab -l
 ```
 
 Para publicar: se mergea la release, se taggea y se mueve el canal.
