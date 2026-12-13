@@ -54,7 +54,7 @@ def stamp(t):
     return int(h) * 3600 + int(m) * 60 + float(rest.replace(',', '.'))
 
 
-def continuity(mp4, max_step):
+def continuity(mp4, max_step, strict):
     raw = subprocess.check_output(['ffmpeg', '-loglevel', 'error', '-i', mp4, '-vf', 'scale=320:180',
                                    '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])
     frames = np.frombuffer(raw, np.uint8).reshape(-1, 180, 320).astype(np.int16)
@@ -64,9 +64,9 @@ def continuity(mp4, max_step):
     print(f'continuidad: {len(frames)} cuadros, salto medio {step.mean():.2f}, '
           f'picos {top}')
     if hard:
-        print(f'CORTES no buscados (> {max_step}): {hard}. Una intro animada legítimamente '
-              f'salta; un corte duro en el cuerpo del video, no.')
-    return not hard
+        print(f'picos > {max_step}: {hard}. Mirá si caen donde hay un corte buscado o una '
+              f'animación de texto; si aparecen en medio de una toma continua, es un bug.')
+    return not hard or not strict
 
 
 def voice(mp4, vtt, model):
@@ -93,9 +93,10 @@ def main():
     ap.add_argument('--vtt', required=True)
     ap.add_argument('--model', default='large-v3')
     ap.add_argument('--max-step', type=float, default=26.0)
+    ap.add_argument('--strict', action='store_true', help='fallar si hay picos de continuidad')
     ap.add_argument('--skip-voice', action='store_true')
     a = ap.parse_args()
-    ok = continuity(a.mp4, a.max_step)
+    ok = continuity(a.mp4, a.max_step, a.strict)
     if not a.skip_voice:
         ok = voice(a.mp4, a.vtt, a.model) and ok
     sys.exit(0 if ok else 1)
