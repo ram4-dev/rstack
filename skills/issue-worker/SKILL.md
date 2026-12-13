@@ -14,6 +14,7 @@ rstack no tiene un flujo propio: corrés pstack. Esta skill solo agrega lo que p
 3. Verificá que no tenga bloqueos abiertos: `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -q '.[] | select(.state != "closed" or .state_reason != "completed") | .number'` tiene que salir vacío. Si no, no arranques: comentá qué issue lo bloquea y devolvé el label de listo.
 4. Si el repo tiene `.ael/`, corré `node hooks/ael-accept.mjs audit --expect absent`. Si dice que podés firmar una aceptación, pará: la privada del rol de diseño está al alcance de este entorno y la separación no existe. Reportalo antes de tocar nada.
 5. Corré `preparar` del perfil.
+6. Si el Captain pide revisión de diseño y el perfil declara `chat de diseño`, seguí [Agent Notifications](../agent-notifications/SKILL.md) antes de implementar. No avances por un PASS escrito en el chat: esperá la confirmación directa del Captain para esa versión.
 
 ## 1. Cargar poteto-mode
 
