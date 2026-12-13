@@ -193,3 +193,12 @@ test('an acceptance does not travel to another repo', ()=>{
  assert.equal(verifyReceipt(other).valid,false);
  assert.match(verifyReceipt(other).reason,/no para/);
 });
+
+test('a repo without `.ael/` has nothing to accept, so it is not blocked', async () => {
+ const { mkdtempSync } = await import('node:fs')
+ const bare = mkdtempSync(join(tmpdir(), 'rstack-bare-'))
+ const receipt = verifyReceipt(bare)
+ assert.equal(receipt.valid, true)
+ assert.equal(receipt.none, true)
+ assert.equal(decideAel({ acceptance: 'aceptar un cambio de `.ael/` con `ael check --yes`', receipt }).ok, true)
+})
