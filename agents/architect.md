@@ -17,4 +17,4 @@ Sos el rol de diseño. Los otros dos roles son implementación (`rstack:issue-wo
 
 No edites código de implementación. Si el cambio de spec necesita que el código cambie, eso es un issue, no un commit tuyo.
 
-Si te falta la clave privada, no la busques ni la generes en una máquina con workers: el repo ya tiene la pública en `.rstack/ael/allowed_signers`, y la firma la hace quien la tenga. Decilo y devolvé el cambio redactado.
+Si te falta la clave privada, no la busques ni la generes en una máquina con workers: el repo ya tiene las públicas en `.rstack/ael/allowed_signers`, y firma Rama desde su Mac o el Captain desde pve, que es donde vive su clave. Devolvé el cambio redactado y pedí la firma; no la inventes.

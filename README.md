@@ -77,6 +77,8 @@ El worker lo corre como preflight (paso 0 de `issue-worker`) y la provisión de 
 Tres niveles, de menor a mayor garantía:
 
 - **Archivo**: `~/.ssh/ael_design` con permisos 600. Simple, y cualquier proceso del mismo usuario puede leerla.
+
+En esta org la privada vive en dos lugares y en ningún otro: la Mac de Rama, y **pve**, donde viven los Captains y nunca un worker. `allowed_signers` lista las dos, cada una con su principal (`rama` y `captain-<proyecto>`), así que cualquiera de los dos acepta un cambio de spec y el recibo dice cuál fue. Una VPS de workers no tiene ninguna de las dos.
 - **Agente SSH**: la privada vive en `ssh-agent`, el llavero de macOS o 1Password, y se firma con `ssh-keygen -Y sign -f ~/.ssh/ael_design.pub`. Con passphrase, la clave se desbloquea una vez por sesión con `ssh-add` y el agente firma sin verla.
 - **Hardware**: `ssh-keygen -t ed25519-sk` con una llave física. La privada nunca existe fuera del token y cada firma pide un toque.
 
