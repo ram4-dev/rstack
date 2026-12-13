@@ -86,6 +86,18 @@ test('the design key signs and the state verifies everywhere', ()=>{
  assert.equal(decideAel({acceptance:'aceptar un cambio de `.ael/` con `ael check --yes`',receipt}).ok,true);
 });
 
+test('signing again replaces the old signature instead of keeping it', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ signReceipt({repoDir:dir,key:path,principal:'design'});
+ writeFileSync(join(dir,'.ael/system.k'),'ael.Component("ledger") {}\nael.Component("api") {}\n');
+ const second=signReceipt({repoDir:dir,key:path,principal:'design'});
+ const receipt=verifyReceipt(dir);
+ assert.equal(receipt.valid,true,receipt.reason);
+ assert.equal(receipt.tree,second.tree);
+});
+
 test('editing `.ael/` after the signature invalidates it', ()=>{
  const dir=repo();
  const {path,pub}=key(dir);
