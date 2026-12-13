@@ -40,15 +40,19 @@ No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `
 
 `RSTACK_GATE=1` lo activa en cualquier rama y `RSTACK_GATE=0` lo apaga.
 
-## El spec de AEL lo acepta el diseño
+## El spec de AEL lo acepta el diseño, y se nota
 
-En un repo con `.ael/`, aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los hooks lo reservan al rol de diseño, solo en ramas `agent/issue-*`:
+En un repo con `.ael/`, aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los cuatro comandos que aceptan son `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit`, y ninguno se gatea por rama ni por nombre de agente: un agente puede escribir una rama y puede decir cómo se llama. Se gatean por firma.
 
-- **niegan** `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit` (con `ael`, su ruta o `npx`), porque los cuatro aceptan un cambio bajo `.ael/`;
-- el rol sale del espacio de ramas: `agent/issue-*` es implementación y review, cualquier otra es diseño. Un hook no ve el nombre del agente, así que la rama es la única señal que no se puede declarar desde el propio comando;
-- el worker que necesita un cambio de spec para y devuelve el issue: el diseño lo acepta en una rama `spec/*` o en la principal, y el worker rebasea.
+- `.rstack/ael/allowed_signers` tiene las claves públicas del rol de diseño, y viaja en el repo.
+- La privada vive donde no llega un worker: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el thread de diseño.
+- `node hooks/ael-accept.mjs sign` firma el hash del contenido de `.ael/` y escribe `accept.json` y `accept.json.sig`. El recibo se commitea con el cambio de spec.
+- Antes de dejar pasar cualquiera de los cuatro comandos, el hook verifica esa firma contra el `.ael/` que hay en disco. Si alguien editó el spec después de firmar, el hash no cierra y no pasa.
+- En CI, como el recibo está commiteado, `node hooks/ael-accept.mjs verify` es un paso obligatorio más, junto a `ael diff --fail-on-breaking`.
 
-Un hook no impide que un comando se escriba de otra forma. Lo que impide que un debilitamiento entre es `ael diff --fail-on-breaking` como check requerido en CI, sobre el merge base; el hook saca el camino accidental, que es el que ocurre en la práctica.
+La aceptación no necesita ramas propias ni un merge que la publique: es un artefacto firmado que viaja con el cambio, y la identidad de quien acepta está en la clave, no en una etiqueta.
+
+Lo único que no se puede saltear es el paso de CI. El hook es local y se puede esquivar escribiendo el comando de otra forma; la firma no, porque la valida una pública y el worker no tiene la privada.
 
 ## Formal antes del TDD
 

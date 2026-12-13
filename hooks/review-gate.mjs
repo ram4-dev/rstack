@@ -7,6 +7,7 @@ import {appendFileSync,mkdirSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {VERIFIER,allOpus,decide,gatedAction,isWorkerBranch,issueFromBranch,modelsFrom,parseVerdict,tampers,verifierModelViolation} from './gate.mjs';
 import {aelAcceptance,decideAel} from './ael.mjs';
+import {verifyReceipt} from './spec-sign.mjs';
 
 const input=JSON.parse(readFileSync(0,'utf8')||'{}');
 const cwd=input.cwd??process.cwd();
@@ -29,7 +30,7 @@ const mode=process.argv[2];
 if(mode==='pre'){
  const modelViolation=verifierModelViolation(input);
  const acceptance=aelAcceptance(input);
- const aelVerdict=forced==='0'||!acceptance?{ok:true}:decideAel({acceptance,branch:git('rev-parse','--abbrev-ref','HEAD')});
+ const aelVerdict=forced==='0'||!acceptance?{ok:true}:decideAel({acceptance,receipt:verifyReceipt(git('rev-parse','--show-toplevel')??cwd)});
  if(modelViolation)deny(modelViolation);
  else if(!aelVerdict.ok)deny(aelVerdict.reason);
  else if(tampers(input))deny('Los veredictos de rstack los escribe solo el hook. No se tocan a mano.');

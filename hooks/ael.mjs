@@ -1,7 +1,6 @@
-// Pure rules for the AEL spec gate: `.ael/` lo acepta el rol de diseño, no el worker ni su verifier.
-// Un hook no ve el nombre del agente, así que el rol sale del espacio de ramas: `agent/issue-*` es
-// implementación y review; cualquier otra es diseño. review-gate.mjs lo conecta al hook.
-import {isWorkerBranch} from './gate.mjs';
+// Pure rules for the AEL spec gate. La identidad no se lee de la rama ni del nombre del agente:
+// sale de una firma sobre el contenido de `.ael/`, que sólo puede producir quien tiene la privada del
+// rol de diseño (hooks/spec-sign.mjs). review-gate.mjs conecta esto al hook.
 
 const envPrefixes=/^(?:\w+=\S*\s+)+/;
 // `npx @0xff-ai/ael`, `./node_modules/.bin/ael` y `AEL_NO_DAEMON=1 ael` se leen como `ael`.
@@ -28,7 +27,7 @@ function subcommand(words){
  return {sub:words[index]??null,args:words.slice(index+1)};
 }
 
-// Qué acción sobre `.ael/` necesita al rol de diseño, o null.
+// Qué acción sobre `.ael/` acepta un cambio, o null.
 export function aelAcceptance({tool_name,tool_input}){
  if(tool_name!=='Bash')return null;
  for(const part of String(tool_input?.command??'').split(/&&|\|\||[;|\n]/)){
@@ -43,10 +42,12 @@ export function aelAcceptance({tool_name,tool_input}){
  return null;
 }
 
-export function decideAel({acceptance,branch}){
- if(!acceptance||!isWorkerBranch(branch))return {ok:true};
+// `receipt` es lo que devuelve verifyReceipt(): {valid, principal?, reason?}.
+export function decideAel({acceptance,receipt}){
+ if(!acceptance)return {ok:true};
+ if(receipt?.valid)return {ok:true};
  return {
   ok:false,
-  reason:`No se puede ${acceptance} desde ${branch}: el spec lo acepta el rol de diseño, no el worker ni su verifier. Si el cambio de \`.ael/\` es necesario, pará y devolvé el issue con la razón; el diseño lo acepta en una rama \`spec/*\` o en la principal, y vos rebaseás después.`,
+  reason:`No se puede ${acceptance}: el \`.ael/\` de este repo no tiene una aceptación firmada que cierre para el estado actual. ${receipt?.reason??'No hay aceptación firmada.'} La aceptación la firma el rol de diseño con su clave privada, no el worker ni el verifier; si el cambio de spec es necesario, devolvé el issue con la razón.`,
  };
 }

@@ -1,10 +1,33 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {aelAcceptance,decideAel} from '../ael.mjs';
+import {ALLOWED,DIR,RECEIPT,SIGNATURE,readReceipt,signReceipt,treeHash,verifyReceipt} from '../spec-sign.mjs';
 
 const bash=command=>({tool_name:'Bash',tool_input:{command}});
-const WORKER='agent/issue-42-arreglar-el-gate';
 const acceptance=command=>aelAcceptance(bash(command));
+
+function repo(){
+ const dir=mkdtempSync(join(tmpdir(),'rstack-ael-'));
+ mkdirSync(join(dir,'.ael'),{recursive:true});
+ writeFileSync(join(dir,'.ael/system.k'),'ael.Component("ledger") {}\n');
+ return dir;
+}
+
+function key(dir,name='design'){
+ const path=join(dir,`${name}_key`);
+ execFileSync('ssh-keygen',['-q','-t','ed25519','-N','','-C',name,'-f',path]);
+ const pub=execFileSync('ssh-keygen',['-y','-f',path],{encoding:'utf8'}).trim();
+ return {path,pub};
+}
+
+const allow=(dir,principal,pub)=>{
+ mkdirSync(join(dir,DIR),{recursive:true});
+ writeFileSync(join(dir,ALLOWED),`${principal} ${pub.split(' ').slice(0,2).join(' ')}\n`);
+};
 
 test('gates every way of accepting a `.ael/` change', ()=>{
  for(const command of [
@@ -41,17 +64,82 @@ test('lets reading and checking through', ()=>{
  ])assert.equal(acceptance(command),null,command);
 });
 
-test('the design role accepts and the worker does not', ()=>{
- assert.equal(decideAel({acceptance:'x',branch:WORKER}).ok,false);
- assert.equal(decideAel({acceptance:'x',branch:'spec/ael'}).ok,true);
- assert.equal(decideAel({acceptance:'x',branch:'main'}).ok,true);
- assert.equal(decideAel({acceptance:null,branch:WORKER}).ok,true);
- assert.match(decideAel({acceptance:'x',branch:WORKER}).reason,/rol de diseño/);
+test('without a signed acceptance, accepting is refused', ()=>{
+ const verdict=decideAel({acceptance:'aceptar un cambio de `.ael/` con `ael check --yes`',receipt:verifyReceipt(repo())});
+ assert.equal(verdict.ok,false);
+ assert.match(verdict.reason,/rol de diseño/);
+ assert.match(verdict.reason,/no tiene una aceptación firmada/);
 });
 
-test('the refusal names the branch and the way out', ()=>{
- const {reason}=decideAel({acceptance:'re-lockear `.ael/ael.lock` con `ael lock`',branch:WORKER});
- assert.match(reason,new RegExp(WORKER.replace(/[/-]/g,'.')));
- assert.match(reason,/spec\/\*/);
- assert.match(reason,/rebase/);
+test('anything that is not an acceptance passes untouched', ()=>{
+ assert.equal(decideAel({acceptance:null,receipt:{valid:false,reason:'x'}}).ok,true);
+});
+
+test('the design key signs and the state verifies everywhere', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ signReceipt({repoDir:dir,key:path,principal:'design'});
+ const receipt=verifyReceipt(dir);
+ assert.equal(receipt.valid,true,receipt.reason);
+ assert.equal(receipt.principal,'design');
+ assert.equal(decideAel({acceptance:'aceptar un cambio de `.ael/` con `ael check --yes`',receipt}).ok,true);
+});
+
+test('editing `.ael/` after the signature invalidates it', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ signReceipt({repoDir:dir,key:path,principal:'design'});
+ writeFileSync(join(dir,'.ael/system.k'),'ael.Component("ledger") {}\nael.Component("api") {}\n');
+ const receipt=verifyReceipt(dir);
+ assert.equal(receipt.valid,false);
+ assert.match(receipt.reason,/cambió después de la firma/);
+ assert.equal(decideAel({acceptance:'aceptar un cambio de `.ael/` con `ael check --yes`',receipt}).ok,false);
+});
+
+test('a signature from a key outside allowed_signers does not count', ()=>{
+ const dir=repo();
+ const design=key(dir,'design');
+ const impostor=key(dir,'impostor');
+ allow(dir,'design',design.pub);
+ signReceipt({repoDir:dir,key:impostor.path,principal:'design'});
+ assert.equal(verifyReceipt(dir).valid,false);
+});
+
+test('a receipt edited by hand does not count', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ signReceipt({repoDir:dir,key:path,principal:'design'});
+ const receipt=JSON.parse(readFileSync(join(dir,RECEIPT),'utf8'));
+ writeFileSync(join(dir,RECEIPT),JSON.stringify({...receipt,principal:'otro'},null,2)+'\n');
+ assert.equal(verifyReceipt(dir).valid,false);
+ assert.equal(readReceipt(dir).principal,'otro');
+});
+
+test('the copied files are what CI checks', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ signReceipt({repoDir:dir,key:path,principal:'design'});
+ const other=repo();
+ mkdirSync(join(other,DIR),{recursive:true});
+ copyFileSync(join(dir,RECEIPT),join(other,RECEIPT));
+ copyFileSync(join(dir,SIGNATURE),join(other,SIGNATURE));
+ copyFileSync(join(dir,ALLOWED),join(other,ALLOWED));
+ assert.equal(verifyReceipt(other).valid,true);
+ writeFileSync(join(other,'.ael/system.k'),'ael.Requirement("x") {}\n');
+ assert.equal(verifyReceipt(other).valid,false);
+});
+
+test('the tree hash ignores .gen and sees every other file', ()=>{
+ const dir=repo();
+ mkdirSync(join(dir,'.ael/.gen'),{recursive:true});
+ writeFileSync(join(dir,'.ael/.gen/ael.k'),'x');
+ const before=treeHash(dir);
+ writeFileSync(join(dir,'.ael/.gen/ael.k'),'y');
+ assert.equal(treeHash(dir),before);
+ writeFileSync(join(dir,'.ael/ael.lock'),'{}');
+ assert.notEqual(treeHash(dir),before);
 });
