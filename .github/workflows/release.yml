@@ -24,6 +24,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Git identity
+        run: |
+          git config user.name "rstack release"
+          git config user.email "release@users.noreply.github.com"
+
       - name: Tag and move the channel
         run: node scripts/release.mjs
 
