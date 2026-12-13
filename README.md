@@ -68,6 +68,8 @@ node scripts/ael-setup.mjs --check                           # audita sin escrib
 
 Deja `.ael/` con `ael setup`, `.rstack/ael/allowed_signers` con los firmantes, el pre-commit de AEL y el gate de CI: `.github/workflows/ael.yml`, que verifica la firma, corre `ael check --yes --strict` contra el merge base y suma `ael diff --fail-on-breaking` al resumen. También escribe `.rstack/ael/verify.mjs` en el repo, así el gate del CI sigue en pie aunque rstack no esté instalado en el runner.
 
+El pre-commit que instala AEL lo invoca desde el `PATH`, así que `ael` tiene que estar instalado global (`npm i -g @0xff-ai/ael@0.2.0`) en la máquina que commitea; corrido con `npx` el hook no encuentra el binario y el commit falla.
+
 `--generate` acepta `principal` o `principal=<ruta>`, así que podés crear en una sola pasada la clave tuya y una por cada Captain (`captain-tp=~/.ssh/ael_design.tp`), cada una con su propio principal en `allowed_signers`. Con `--signer` registrás públicas que ya existen en otra máquina.
 
 Es idempotente: lo que ya está bien no se toca y no pisa config ajena. Lo único que no hace es guardar tu passphrase ni llevarte las privadas a otra máquina; eso queda en tus manos una vez por máquina.

@@ -6,7 +6,7 @@
 // Cada repo que adopta AEL tiene sus propias claves y su propia lista: acá no hay estado global.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, relative} from 'node:path';
 
@@ -85,6 +85,8 @@ export function signReceipt({repoDir,key,principal}){
  const receipt={version:1,repo:repoId(repoDir),tree,principal,at:new Date().toISOString()};
  mkdirSync(join(repoDir,DIR),{recursive:true});
  writeFileSync(join(repoDir,RECEIPT),JSON.stringify(receipt,null,2)+'\n');
+ // `ssh-keygen -Y sign` no pisa una firma existente: sin esto, volver a firmar deja la vieja y `verify` falla sin motivo.
+ rmSync(join(repoDir,SIGNATURE),{force:true});
  ssh(['-Y','sign','-f',key,'-n',NAMESPACE,join(repoDir,RECEIPT)],{});
  return receipt;
 }
