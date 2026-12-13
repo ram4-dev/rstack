@@ -55,6 +55,19 @@ La aceptación no necesita ramas propias ni un merge que la publique: es un arte
 
 Lo único que no se puede saltear es el paso de CI. El hook es local y se puede esquivar escribiendo el comando de otra forma; la firma no, porque la valida una pública y el worker no tiene la privada.
 
+### Poner un repo en marcha
+
+```sh
+node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más
+node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./pve.pub
+node scripts/ael-setup.mjs --generate rama                   # crea la privada si no existe
+node scripts/ael-setup.mjs --check                           # audita sin escribir; sale 1 si falta algo
+```
+
+Deja `.ael/` con `ael setup`, `.rstack/ael/allowed_signers` con los firmantes, el pre-commit de AEL y el gate de CI: `.github/workflows/ael.yml`, que verifica la firma, corre `ael check --yes --strict` contra el merge base y suma `ael diff --fail-on-breaking` al resumen. También escribe `.rstack/ael/verify.mjs` en el repo, así el gate del CI sigue en pie aunque rstack no esté instalado en el runner.
+
+Es idempotente: lo que ya está bien no se toca y no pisa config ajena. Lo único que no hace es generar la clave del Captain en pve ni guardar tu passphrase; eso queda en tus manos una vez por máquina.
+
 ### Cada repo tiene sus claves
 
 rstack trae los comandos y las reglas, no las identidades. Cada repo que adopta AEL tiene su `.rstack/ael/allowed_signers` con sus firmantes, su recibo y sus claves: podés tener una clave por repo, una por equipo, o una sola para todos, y rotarlas sin tocar rstack. El repo donde corrés el comando es el que manda, y no hay estado global.
