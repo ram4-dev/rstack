@@ -64,8 +64,12 @@ test('leaves a repo ready and is idempotent', () => {
   assert.equal(first.status, 0, first.stderr);
   assert.ok(existsSync(join(dir, '.ael/kcl.mod')));
   assert.match(readFileSync(join(dir, '.rstack/ael/allowed_signers'), 'utf8'), /^rama ssh-ed25519 /m);
-  assert.match(readFileSync(join(dir, '.github/workflows/ael.yml'), 'utf8'), /ael check --yes --strict --base/);
-  assert.match(readFileSync(join(dir, '.github/workflows/ael.yml'), 'utf8'), /--fail-on-breaking/);
+  const workflow = readFileSync(join(dir, '.github/workflows/ael.yml'), 'utf8');
+  assert.match(workflow, /ael check --yes --strict --base/);
+  assert.match(workflow, /--fail-on-breaking/);
+  // La primera PR que adopta `.ael/` no tiene base contra la que comparar: el gate no puede fallar por eso.
+  assert.match(workflow, /cat-file -e "\$TARGET:\.ael\/kcl\.mod"/);
+  assert.match(workflow, /Este PR adopta \.ael\//);
   assert.ok(existsSync(join(dir, '.rstack/ael/verify.mjs')));
   assert.ok(readFileSync(join(dir, '.git/hooks/pre-commit'), 'utf8').includes('ael'));
 
