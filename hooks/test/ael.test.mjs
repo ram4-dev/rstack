@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {aelAcceptance,decideAel} from '../ael.mjs';
-import {ALLOWED,DIR,RECEIPT,SIGNATURE,fingerprint,readReceipt,signReceipt,signingCapability,treeHash,verifyReceipt} from '../spec-sign.mjs';
+import {ALLOWED,DIR,RECEIPT,SIGNATURE,fingerprint,readReceipt,repoId,signReceipt,signingCapability,treeHash,verifyReceipt} from '../spec-sign.mjs';
 
 const bash=command=>({tool_name:'Bash',tool_input:{command}});
 const acceptance=command=>aelAcceptance(bash(command));
@@ -173,4 +173,23 @@ test('fingerprints match what ssh-keygen prints', ()=>{
  const {path}=key(dir);
  const printed=execFileSync('ssh-keygen',['-l','-E','sha256','-f',`${path}.pub`],{encoding:'utf8'}).trim().split(/\s+/)[1];
  assert.equal(fingerprint(readFileSync(`${path}.pub`,'utf8')),printed);
+});
+
+test('an acceptance does not travel to another repo', ()=>{
+ const one=repo();
+ const {path,pub}=key(one);
+ allow(one,'design',pub);
+ execFileSync('git',['-C',one,'init','-q']);
+ execFileSync('git',['-C',one,'remote','add','origin','https://github.com/o/uno.git']);
+ signReceipt({repoDir:one,key:path,principal:'design'});
+ const other=repo();
+ mkdirSync(join(other,DIR),{recursive:true});
+ copyFileSync(join(one,RECEIPT),join(other,RECEIPT));
+ copyFileSync(join(one,SIGNATURE),join(other,SIGNATURE));
+ copyFileSync(join(one,ALLOWED),join(other,ALLOWED));
+ execFileSync('git',['-C',other,'init','-q']);
+ execFileSync('git',['-C',other,'remote','add','origin','https://github.com/o/otro.git']);
+ assert.equal(repoId(one),'https://github.com/o/uno');
+ assert.equal(verifyReceipt(other).valid,false);
+ assert.match(verifyReceipt(other).reason,/no para/);
 });

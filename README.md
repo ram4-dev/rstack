@@ -45,7 +45,7 @@ No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `
 En un repo con `.ael/`, aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los cuatro comandos que aceptan son `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit`, y ninguno se gatea por rama ni por nombre de agente: un agente puede escribir una rama y puede decir cómo se llama. Se gatean por firma.
 
 - `.rstack/ael/allowed_signers` tiene las claves públicas del rol de diseño, y viaja en el repo.
-- La privada vive donde no llega un worker: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el thread de diseño.
+- La privada vive donde no llega un worker: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el entorno de diseño.
 - `node hooks/ael-accept.mjs sign` firma el hash del contenido de `.ael/` y escribe `accept.json` y `accept.json.sig`. El recibo se commitea con el cambio de spec.
 - Antes de dejar pasar cualquiera de los cuatro comandos, el hook verifica esa firma contra el `.ael/` que hay en disco. Si alguien editó el spec después de firmar, el hash no cierra y no pasa.
 - En CI, como el recibo está commiteado, `node hooks/ael-accept.mjs verify` es un paso obligatorio más, junto a `ael diff --fail-on-breaking`.
@@ -57,6 +57,8 @@ Lo único que no se puede saltear es el paso de CI. El hook es local y se puede 
 ### Cada repo tiene sus claves
 
 rstack trae los comandos y las reglas, no las identidades. Cada repo que adopta AEL tiene su `.rstack/ael/allowed_signers` con sus firmantes, su recibo y sus claves: podés tener una clave por repo, una por equipo, o una sola para todos, y rotarlas sin tocar rstack. El repo donde corrés el comando es el que manda, y no hay estado global.
+
+El recibo también lleva el remoto del repo donde se firmó, así que una aceptación no sirve en otro repo aunque el `.ael/` sea idéntico.
 
 ### Que la privada no esté al alcance del worker se verifica
 

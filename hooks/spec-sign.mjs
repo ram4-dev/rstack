@@ -31,6 +31,15 @@ function walk(dir,base=dir,out=[]){
 
 const sha256=data=>createHash('sha256').update(data).digest('hex');
 
+// Identidad del repo, para que una aceptación no sirva en otro: el remoto si hay, si no el directorio.
+export function repoId(repoDir){
+ try{
+  const url=execFileSync('git',['-C',repoDir,'config','--get','remote.origin.url'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+  if(url)return url.replace(/\.git$/,'').replace(/^git@([^:]+):/,'https://$1/').toLowerCase();
+ }catch{}
+ return null;
+}
+
 // Hash del contenido de `.ael/`: mismo árbol, mismo hash, en cualquier máquina.
 export function treeHash(repoDir){
  const dir=join(repoDir,'.ael');
@@ -52,6 +61,8 @@ export function verifyReceipt(repoDir){
  const current=treeHash(repoDir);
  if(!current)return {valid:false,reason:'No hay `.ael/` en este repo.'};
  if(receipt.tree!==current)return {valid:false,reason:'El `.ael/` cambió después de la firma.'};
+ const currentRepo=repoId(repoDir);
+ if(receipt.repo&&currentRepo&&receipt.repo!==currentRepo)return {valid:false,reason:`El recibo se firmó para \`${receipt.repo}\`, no para \`${currentRepo}\`.`};
  const signature=join(repoDir,SIGNATURE);
  const allowed=join(repoDir,ALLOWED);
  if(!existsSync(signature))return {valid:false,reason:'Falta la firma de la aceptación.'};
@@ -70,7 +81,7 @@ const noReceipt='No hay aceptación firmada: el `.ael/` de este repo no lo firm�
 export function signReceipt({repoDir,key,principal}){
  const tree=treeHash(repoDir);
  if(!tree)throw new Error('No hay `.ael/` para firmar.');
- const receipt={version:1,tree,principal,at:new Date().toISOString()};
+ const receipt={version:1,repo:repoId(repoDir),tree,principal,at:new Date().toISOString()};
  mkdirSync(join(repoDir,DIR),{recursive:true});
  writeFileSync(join(repoDir,RECEIPT),JSON.stringify(receipt,null,2)+'\n');
  ssh(['-Y','sign','-f',key,'-n',NAMESPACE,join(repoDir,RECEIPT)],{});
