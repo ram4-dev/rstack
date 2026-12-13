@@ -49,7 +49,9 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 ## Cambiar rstack
 
 1. Editá en una rama y validá: `node scripts/check-docs.mjs`, `node --test factory/test/*.test.mjs hooks/test/*.test.mjs` y `claude plugin validate .`.
-2. Abrí la PR y mergeala. El workflow [`Release`](.github/workflows/release.yml) sube la versión si hace falta, taggea el HEAD y mueve el canal `vps-live`; las VPS lo toman solas en su próxima corrida.
-3. Para publicar sin esperar al CI, o desde una máquina sin Actions: `node scripts/release.mjs`. El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).
+2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks.
+3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
+
+El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).
 
 Las convenciones las verifica [`scripts/check-docs.mjs`](scripts/check-docs.mjs) en CI, no este documento: frontmatter de cada skill (`name` igual al directorio y `description`), links relativos que resuelven, la config de [`vps/`](vps/README.md) sin nombres inexistentes, nada de capturas ni carpetas de planes, y la atribución a pstack en su lugar.
