@@ -25,7 +25,31 @@ rulesync install && rulesync generate
 
 El config vive en la máquina porque rulesync lee su `rulesync.jsonc` del directorio actual y escribe `.rulesync/` ahí: esas 8 líneas son lo único local, y todo lo demás viene del repo.
 
-`ref` apunta al tag `v1.3.0`, así que una VPS queda pineada a una versión que se mueve sólo cuando alguien la mueve. Para subirla: se taggea la release y se cambia el `ref` acá, en un PR.
+`ref` apunta al canal `vps-live`, una rama que sólo se mueve cuando se publica una release. Así ninguna VPS se edita a mano: se taggea y se mueve el canal.
+
+## Cómo se mantiene al día
+
+Cada máquina corre [`sync.sh`](sync.sh) por cron. El script baja la versión del canal, sincroniza skills y reglas, actualiza el binario de rulesync y, si hay Claude Code, el plugin.
+
+En la máquina se instala una sola cosa, [`sync-bootstrap.sh`](sync-bootstrap.sh), que no vuelve a cambiar: cada corrida baja el `sync.sh` del canal, así que las mejoras al sync llegan solas.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ram4-dev/rstack/vps-live/vps/sync-bootstrap.sh -o ~/.aiglobal/sync.sh
+chmod +x ~/.aiglobal/sync.sh
+( crontab -l 2>/dev/null | grep -v 'aiglobal/sync.sh'; \
+  echo "17 4 * * * $HOME/.aiglobal/sync.sh >> $HOME/.aiglobal/sync.log 2>&1"; \
+  echo "@reboot $HOME/.aiglobal/sync.sh >> $HOME/.aiglobal/sync.log 2>&1" ) | crontab -
+```
+
+Para publicar: se mergea la release, se taggea y se mueve el canal.
+
+```sh
+git tag -a v1.4.0 -m "v1.4.0: ..."
+git push origin v1.4.0
+git push origin v1.4.0:vps-live --force-with-lease
+```
+
+Desde ese momento las VPS lo toman en la próxima corrida del cron, sin tocar ninguna. Para congelar una máquina, se le cambia el `ref` a un tag y deja de seguir el canal.
 
 ## Antes de correrlo en una máquina que ya tiene config
 
