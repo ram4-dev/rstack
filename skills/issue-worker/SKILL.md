@@ -47,6 +47,7 @@ Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring
 - **Modelos:** si existe `~/.claude/rules/pstack-models.md`, manda. Si no, para delegar código usá el modelo que el perfil asigna a la complejidad del issue.
 - **Preguntas:** solo una decisión de producto, o de dinero, datos, permisos o seguridad, que ningún prototipo resuelve. Poné el label `pregunta` del perfil, sacá `trabajando` y preguntá con `AskUserQuestion`. Con la respuesta, volvé a `trabajando`. Todo lo demás lo decidís y lo anotás en el rastro de `show-me-your-work`.
 - **Nunca** mergees por fuera de `merge` del perfil, ni despliegues, toques producción o secretos, ni corras lo `prohibido`. Si un cambio necesario está en una ruta prohibida, es un bloqueo.
+- **Nunca** aceptes un cambio de `.ael/`: `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit` son del rol de diseño, y el hook los niega en tu rama. Si el issue pide cambiar el spec, es un bloqueo: comentá qué entidad cambia y por qué, y seguí con el resto.
 
 ## 4. Review adversarial
 

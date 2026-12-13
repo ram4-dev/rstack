@@ -39,6 +39,16 @@ No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `
 
 `RSTACK_GATE=1` lo activa en cualquier rama y `RSTACK_GATE=0` lo apaga.
 
+## El spec de AEL lo acepta el diseño
+
+En un repo con `.ael/`, aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los hooks lo reservan al rol de diseño, solo en ramas `agent/issue-*`:
+
+- **niegan** `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit` (con `ael`, su ruta o `npx`), porque los cuatro aceptan un cambio bajo `.ael/`;
+- el rol sale del espacio de ramas: `agent/issue-*` es implementación y review, cualquier otra es diseño. Un hook no ve el nombre del agente, así que la rama es la única señal que no se puede declarar desde el propio comando;
+- el worker que necesita un cambio de spec para y devuelve el issue: el diseño lo acepta en una rama `spec/*` o en la principal, y el worker rebasea.
+
+Un hook no impide que un comando se escriba de otra forma. Lo que impide que un debilitamiento entre es `ael diff --fail-on-breaking` como check requerido en CI, sobre el merge base; el hook saca el camino accidental, que es el que ocurre en la práctica.
+
 ## Formal antes del TDD
 
 Cada cambio que toca estados pasa por su modelo antes de tener test, porque el modelo decide qué puede afirmar el test. El repo declara herramienta, archivo y cuándo corre en la clave `verificar formal` de su perfil; el worker lo corre en el paso 2 de [`issue-worker`](skills/issue-worker/SKILL.md) y el verifier lo repite sobre el HEAD. Sin specs declaradas no se inventan en la sesión: se comenta en el issue y se sigue.
