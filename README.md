@@ -61,12 +61,16 @@ Lo único que no se puede saltear es el paso de CI. El hook es local y se puede 
 node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más
 node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./pve.pub
 node scripts/ael-setup.mjs --generate rama                   # crea la privada si no existe
+node scripts/ael-setup.mjs --generate rama --generate captain-tp=~/.ssh/ael_design.tp
+                                                             # una clave por firmante, cada una con su principal
 node scripts/ael-setup.mjs --check                           # audita sin escribir; sale 1 si falta algo
 ```
 
 Deja `.ael/` con `ael setup`, `.rstack/ael/allowed_signers` con los firmantes, el pre-commit de AEL y el gate de CI: `.github/workflows/ael.yml`, que verifica la firma, corre `ael check --yes --strict` contra el merge base y suma `ael diff --fail-on-breaking` al resumen. También escribe `.rstack/ael/verify.mjs` en el repo, así el gate del CI sigue en pie aunque rstack no esté instalado en el runner.
 
-Es idempotente: lo que ya está bien no se toca y no pisa config ajena. Lo único que no hace es generar la clave del Captain en pve ni guardar tu passphrase; eso queda en tus manos una vez por máquina.
+`--generate` acepta `principal` o `principal=<ruta>`, así que podés crear en una sola pasada la clave tuya y una por cada Captain (`captain-tp=~/.ssh/ael_design.tp`), cada una con su propio principal en `allowed_signers`. Con `--signer` registrás públicas que ya existen en otra máquina.
+
+Es idempotente: lo que ya está bien no se toca y no pisa config ajena. Lo único que no hace es guardar tu passphrase ni llevarte las privadas a otra máquina; eso queda en tus manos una vez por máquina.
 
 ### Cada repo tiene sus claves
 

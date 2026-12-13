@@ -6,6 +6,8 @@
 //   node scripts/ael-setup.mjs --root ../otro        # en otro repo
 //   node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./pve.pub
 //   node scripts/ael-setup.mjs --generate rama       # crea la privada en ~/.ssh/ael_design
+//   node scripts/ael-setup.mjs --generate captain-r4code=~/.ssh/ael_design.r4code
+//                                                    # una clave por Captain, cada una con su principal
 //   node scripts/ael-setup.mjs --check               # audita sin escribir: sale 1 si falta algo
 import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -80,21 +82,27 @@ else {
 }
 
 // Firmantes: las públicas viajan en el repo, las privadas no. Sin `--signer`, el default es tu clave.
-const generate = value('generate');
-if (generate) {
-  const key = join(homedir(), '.ssh/ael_design');
-  if (existsSync(`${key}.pub`)) skip(`la clave de \`${generate}\` ya está en ${shown(key)}`);
-  else if (dry) missing(`Falta la clave de \`${generate}\` en ${shown(key)}.`);
-  else {
-    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-C', generate, '-f', key], {stdio: 'inherit'});
-    did(`clave de \`${generate}\` en ${shown(key)}: ponele una passphrase con \`ssh-keygen -p -f ${shown(key)}\``);
-  }
-}
-
+// `--generate` acepta `principal` o `principal=ruta`, para tener una clave por Captain en pve.
 const signers = all('signer').map(entry => {
   const [principal, path = ''] = entry.split('=');
   return {principal, path};
 });
+for (const entry of all('generate')) {
+  const [principal, path = ''] = entry.split('=');
+  const key = path ? resolve(path.replace(/^~(?=\/)/, homedir())) : join(homedir(), '.ssh/ael_design');
+  if (!principal) {
+    missing('Un --generate vino sin nombre: usá principal o principal=<ruta>.');
+    continue;
+  }
+  if (existsSync(`${key}.pub`)) skip(`la clave de \`${principal}\` ya está en ${shown(key)}`);
+  else if (dry) missing(`Falta la clave de \`${principal}\` en ${shown(key)}.`);
+  else {
+    mkdirSync(dirname(key), {recursive: true});
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', principal, '-f', key], {stdio: ['ignore', 'ignore', 'inherit']});
+    did(`clave de \`${principal}\` en ${shown(key)}: ponele una passphrase con \`ssh-keygen -p -f ${shown(key)}\``);
+  }
+  signers.push({principal, path: `${key}.pub`});
+}
 if (!signers.length && !existsSync(join(root, ALLOWED))) signers.push({principal: 'rama', path: ''});
 
 const lines = existsSync(join(root, ALLOWED))

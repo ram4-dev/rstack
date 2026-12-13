@@ -117,3 +117,23 @@ test('refuses to run outside a git repo or without ael', () => {
   assert.equal(noAel.status, 2);
   assert.match(noAel.stderr, /Falta el CLI de AEL/);
 });
+
+test('--generate creates one key per Captain and registers each with its principal', () => {
+  const dir = repo();
+  const env = workspace();
+  const keys = join(env.home, '.ssh', 'ael');
+  const result = setup(dir, env, [
+    '--generate', `rama=${join(keys, 'rama')}`,
+    '--generate', `captain-r4code=${join(keys, 'r4code')}`,
+    '--generate', `captain-tp=${join(keys, 'tp')}`,
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ['rama', 'r4code', 'tp']) assert.ok(existsSync(join(keys, name)), name);
+  const lines = readFileSync(join(dir, '.rstack/ael/allowed_signers'), 'utf8').trim().split('\n');
+  assert.deepEqual(lines.map(line => line.split(' ')[0]), ['rama', 'captain-r4code', 'captain-tp']);
+  assert.equal(new Set(lines.map(line => line.split(/\s+/)[2])).size, 3);
+
+  const again = setup(dir, env, ['--generate', `captain-r4code=${join(keys, 'r4code')}`]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /ya está/);
+});
