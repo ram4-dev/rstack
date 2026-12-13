@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tag and move the channel
+        run: node scripts/release.mjs
+
+      - name: Summary
+        run: |
+          {
+            echo "### rstack publicado"
+            echo
+            echo "- versión: \`$(node -p "require('./.claude-plugin/plugin.json').version")\`"
+            echo "- canal \`vps-live\`: \`$(git rev-parse --short HEAD)\`"
+            echo "- las VPS lo toman en la próxima corrida del cron"
+          } >> "$GITHUB_STEP_SUMMARY"
