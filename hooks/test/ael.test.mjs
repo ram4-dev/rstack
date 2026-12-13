@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {aelAcceptance,decideAel} from '../ael.mjs';
-import {ALLOWED,DIR,RECEIPT,SIGNATURE,readReceipt,signReceipt,treeHash,verifyReceipt} from '../spec-sign.mjs';
+import {ALLOWED,DIR,RECEIPT,SIGNATURE,fingerprint,readReceipt,signReceipt,signingCapability,treeHash,verifyReceipt} from '../spec-sign.mjs';
 
 const bash=command=>({tool_name:'Bash',tool_input:{command}});
 const acceptance=command=>aelAcceptance(bash(command));
@@ -142,4 +142,35 @@ test('the tree hash ignores .gen and sees every other file', ()=>{
  assert.equal(treeHash(dir),before);
  writeFileSync(join(dir,'.ael/ael.lock'),'{}');
  assert.notEqual(treeHash(dir),before);
+});
+
+test('the audit sees whether this environment can sign', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ const blocked=signingCapability(dir);
+ assert.equal(blocked.keys.some(entry=>entry.source===path),false);
+ assert.equal(signingCapability(dir).allowed[0].principal,'design');
+ process.env.RSTACK_DESIGN_KEY=path;
+ try{
+  const open=signingCapability(dir);
+  assert.equal(open.canSign,true);
+  assert.equal(open.keys[0].principal,'design');
+ }finally{delete process.env.RSTACK_DESIGN_KEY;}
+});
+
+test('a key outside allowed_signers does not count as signing power', ()=>{
+ const dir=repo();
+ const {path,pub}=key(dir);
+ allow(dir,'design',pub);
+ const stray=key(dir,'stray');
+ process.env.RSTACK_DESIGN_KEY=stray.path;
+ try{assert.equal(signingCapability(dir).canSign,false);}finally{delete process.env.RSTACK_DESIGN_KEY;}
+});
+
+test('fingerprints match what ssh-keygen prints', ()=>{
+ const dir=repo();
+ const {path}=key(dir);
+ const printed=execFileSync('ssh-keygen',['-l','-E','sha256','-f',`${path}.pub`],{encoding:'utf8'}).trim().split(/\s+/)[1];
+ assert.equal(fingerprint(readFileSync(`${path}.pub`,'utf8')),printed);
 });

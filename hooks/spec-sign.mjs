@@ -2,9 +2,12 @@
 // La identidad no se declara: sale de una clave. La privada la tiene sólo el rol de diseño; la pública
 // vive en `.rstack/ael/allowed_signers`, que viaja en el repo, así que cualquiera verifica y nadie más firma.
 // Un hook, un thread de Capy y un job de CI miran lo mismo, porque el artefacto es el mismo.
+//
+// Cada repo que adopta AEL tiene sus propias claves y su propia lista: acá no hay estado global.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {homedir} from 'node:os';
 import {join, relative} from 'node:path';
 
 export const DIR='.rstack/ael';
@@ -77,4 +80,55 @@ export function signReceipt({repoDir,key,principal}){
 export function formatReason(receipt){
  if(receipt.valid)return null;
  return `${receipt.reason} ${receipt.reason===noReceipt?'':'Volvé a firmar el estado actual.'}`.trim();
+}
+
+// Huella SHA256 de una clave pública, con el formato que imprime ssh-keygen.
+export function fingerprint(line){
+ const blob=String(line).trim().split(/\s+/)[1];
+ if(!blob)return null;
+ try{return 'SHA256:'+createHash('sha256').update(Buffer.from(blob,'base64')).digest('base64').replace(/=+$/,'');}catch{return null;}
+}
+
+// Principales y huellas de `.rstack/ael/allowed_signers`.
+export function allowedSigners(repoDir){
+ const path=join(repoDir,ALLOWED);
+ if(!existsSync(path))return [];
+ return readFileSync(path,'utf8').split('\n').map(line=>line.trim()).filter(line=>line&&!line.startsWith('#')).map(line=>{
+  const fields=line.split(/\s+/);
+  const keyIndex=fields.findIndex(field=>/^(ssh-|ecdsa-|sk-)/.test(field));
+  if(keyIndex<0)return null;
+  return {principal:fields[0],fingerprint:fingerprint(fields.slice(keyIndex,keyIndex+2).join(' '))};
+ }).filter(Boolean);
+}
+
+// Qué claves privadas puede usar este entorno, buscando sólo huellas que estén en allowed_signers.
+// No prueba una intención: enumera capacidades. Si devuelve algo, esta máquina puede firmar.
+export function signingCapability(repoDir){
+ const allowed=allowedSigners(repoDir);
+ const wanted=new Map(allowed.filter(entry=>entry.fingerprint).map(entry=>[entry.fingerprint,entry.principal]));
+ if(!wanted.size)return {canSign:false,keys:[],allowed};
+ const found=[];
+ const consider=(fingerprint,source)=>{
+  if(fingerprint&&wanted.has(fingerprint))found.push({source,principal:wanted.get(fingerprint),fingerprint});
+ };
+ const candidates=[process.env.RSTACK_DESIGN_KEY,join(homedir(),'.ssh/ael_design')].filter(Boolean);
+ const dir=join(homedir(),'.ssh');
+ if(existsSync(dir))for(const name of readdirSync(dir)){
+  const full=join(dir,name);
+  try{if(!statSync(full).isFile()||name.endsWith('.pub'))continue;}catch{continue}
+  if(/PRIVATE KEY/.test(readFileSync(full,'utf8').slice(0,80)))candidates.push(full);
+ }
+ for(const key of [...new Set(candidates)]){
+  if(!existsSync(key))continue;
+  const pub=`${key}.pub`;
+  if(existsSync(pub))consider(fingerprint(readFileSync(pub,'utf8')),key);
+  else{try{consider(fingerprint(ssh(['-y','-f',key],{encoding:'utf8'})),key);}catch{}}
+ }
+ try{
+  for(const line of ssh(['-l','-E','sha256'],{encoding:'utf8'}).split('\n')){
+   const match=line.match(/(SHA256:[A-Za-z0-9+/]+)/);
+   if(match)consider(match[1],'ssh-agent');
+  }
+ }catch{}
+ return {canSign:found.length>0,keys:found,allowed};
 }
