@@ -3,27 +3,42 @@
 # Claude Code y el binario de rulesync. Lo corre un timer; a mano también sirve.
 #
 #   ~/.aiglobal/sync.sh                 # el canal por defecto (vps-live)
-#   RSTACK_CHANNEL=v1.4.0 sync.sh       # forzar una versión puntual
+#   RSTACK_CHANNEL=v1.4.0 sync.sh       # congelar esta máquina en una versión
 #
 # Sale con 0 aunque alguna parte no aplique (una VPS sin Claude Code no falla por el plugin).
 set -uo pipefail
 
 CHANNEL="${RSTACK_CHANNEL:-vps-live}"
 AIGLOBAL="${RSTACK_AIGLOBAL:-$HOME/.aiglobal}"
+RAW="https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/vps/rulesync.jsonc"
 export PATH="$HOME/.rulesync/bin:/usr/local/bin:$PATH"
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
-cd "$AIGLOBAL" || { log "no existe $AIGLOBAL"; exit 1; }
+mkdir -p "$AIGLOBAL" && cd "$AIGLOBAL" || { log "no pude entrar a $AIGLOBAL"; exit 1; }
+
+# El config no se mantiene en la máquina: se baja del canal en cada corrida, así una skill nueva
+# en el canal llega sin tocar nada local. Si la descarga falla, se sigue con el que ya está.
+if downloaded=$(curl -fsSL "$RAW"); then
+  printf '%s\n' "$downloaded" > rulesync.jsonc.next
+  if [ -n "${RSTACK_CHANNEL:-}" ]; then
+    sed -i.bak "s/\"ref\": *\"[^\"]*\"/\"ref\": \"$RSTACK_CHANNEL\"/g" rulesync.jsonc.next
+  fi
+  if cmp -s rulesync.jsonc.next rulesync.jsonc 2>/dev/null; then
+    rm -f rulesync.jsonc.next
+  else
+    mv rulesync.jsonc.next rulesync.jsonc
+    log "config actualizado desde $CHANNEL"
+  fi
+else
+  log "no pude bajar el config de $CHANNEL; sigo con el local"
+fi
 
 if command -v rulesync >/dev/null 2>&1; then
   rulesync update >/dev/null 2>&1 || true
-fi
-
-# El canal se lee del config de la máquina; RSTACK_CHANNEL lo pisa para una corrida puntual.
-if [ "$CHANNEL" != "$(grep -o '"ref": *"[^"]*"' rulesync.jsonc | head -1 | sed 's/.*"\(.*\)"/\1/')" ]; then
-  sed -i.bak "s/\"ref\": *\"[^\"]*\"/\"ref\": \"$CHANNEL\"/g" rulesync.jsonc
-  log "canal cambiado a $CHANNEL"
+else
+  curl -fsSL https://github.com/dyoshikawa/rulesync/releases/latest/download/install.sh | bash >/dev/null 2>&1 || true
+  command -v rulesync >/dev/null 2>&1 && ln -sf "$HOME/.rulesync/bin/rulesync" "$HOME/.local/bin/rulesync" 2>/dev/null || true
 fi
 
 before=$(find "$HOME/.agents/skills" "$HOME/.config/opencode/skills" -name SKILL.md 2>/dev/null | wc -l)

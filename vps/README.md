@@ -14,18 +14,11 @@ No trae:
 
 ## Cómo lo consume una VPS
 
-Cada máquina tiene un `~/.aiglobal/rulesync.jsonc` con el contenido de [`rulesync.jsonc`](rulesync.jsonc) y corre:
+Una máquina no mantiene nada: `~/.aiglobal/rulesync.jsonc` se baja de [`rulesync.jsonc`](rulesync.jsonc) del canal en cada corrida del sync. Agregar o sacar una skill es un cambio acá, en un PR, y llega sola.
 
-```sh
-cd ~/.aiglobal
-rulesync install && rulesync generate
-```
+`install` baja los sources a `.rulesync/*/.curated/` y `generate` escribe los archivos nativos. Para saber si el repo central avanzó, `rulesync install --outdated`; para detectar drift, `rulesync generate --check`.
 
-`install` baja los sources a `.rulesync/*/.curated/` y `generate` escribe los archivos nativos. Para saber si el repo central avanzó, `rulesync install --outdated`; para detectar drift contra el repo, `rulesync generate --check`.
-
-El config vive en la máquina porque rulesync lee su `rulesync.jsonc` del directorio actual y escribe `.rulesync/` ahí: esas 8 líneas son lo único local, y todo lo demás viene del repo.
-
-`ref` apunta al canal `vps-live`, una rama que sólo se mueve cuando se publica una release. Así ninguna VPS se edita a mano: se taggea y se mueve el canal.
+`ref` apunta al canal `vps-live`, una rama que sólo se mueve cuando se publica una release. Una máquina que tiene que quedarse en una versión se congela con `RSTACK_CHANNEL=v1.4.0` en su cron, sin tocar el config compartido.
 
 ## Cómo se mantiene al día
 
@@ -36,20 +29,24 @@ En la máquina se instala una sola cosa, [`sync-bootstrap.sh`](sync-bootstrap.sh
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ram4-dev/rstack/vps-live/vps/sync-bootstrap.sh -o ~/.aiglobal/sync.sh
 chmod +x ~/.aiglobal/sync.sh
-printf '17 4 * * * %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n@reboot %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n' \
+printf '*/15 * * * * %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n@reboot %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n' \
   "$HOME" "$HOME" "$HOME" "$HOME" > /tmp/rstack-cron
 crontab /tmp/rstack-cron && crontab -l
 ```
 
-Para publicar: se mergea la release, se taggea y se mueve el canal.
+Cada 15 minutos, porque una corrida sin novedades cuesta un `curl` y un `git fetch` de un repo de 1 MB.
+
+## Cómo se publica
+
+No se taggea a mano: el workflow `Release` corre [`scripts/release.mjs`](../scripts/release.mjs) cuando se mergea un PR desde una rama `release/`. Taggea el HEAD y mueve el canal. Un PR común no publica nada.
+
+Para armar ese PR:
 
 ```sh
-git tag -a v1.4.0 -m "v1.4.0: ..."
-git push origin v1.4.0
-git push origin v1.4.0:vps-live --force-with-lease
+node scripts/release.mjs          # --minor, --major, --merge, --dry-run
 ```
 
-Desde ese momento las VPS lo toman en la próxima corrida del cron, sin tocar ninguna. Para congelar una máquina, se le cambia el `ref` a un tag y deja de seguir el canal.
+Desde ese momento las VPS lo toman en la próxima corrida del cron, sin tocar ninguna. La skill [`deploy`](../skills/deploy/SKILL.md) es el procedimiento para un agente.
 
 ## Antes de correrlo en una máquina que ya tiene config
 
