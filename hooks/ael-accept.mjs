@@ -3,11 +3,12 @@
 //   node hooks/ael-accept.mjs sign [--key <clave privada>] [--principal <nombre>]
 //   node hooks/ael-accept.mjs verify [--root <repo>]
 //   node hooks/ael-accept.mjs audit [--expect absent|present] [--root <repo>]
+//   node hooks/ael-accept.mjs tree [--root <repo>]
 // Cada repo tiene sus claves: las rutas y `.rstack/ael/allowed_signers` salen del repo donde corrés esto.
 import {existsSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {allowedSigners,formatReason,readReceipt,signReceipt,signingCapability,verifyReceipt} from './spec-sign.mjs';
+import {allowedSigners,formatReason,readReceipt,signReceipt,signingCapability,treeHash,verifyReceipt} from './spec-sign.mjs';
 
 const argv=process.argv.slice(2);
 const mode=argv[0];
@@ -34,6 +35,13 @@ if(mode==='verify'){
  process.exit(1);
 }
 
+if(mode==='tree'){
+ const tree=treeHash(repoDir);
+ if(!tree){console.error('Este repo no tiene `.ael/`.');process.exit(1);}
+ console.log(tree);
+ process.exit(0);
+}
+
 if(mode==='state'){
  const receipt=readReceipt(repoDir);
  console.log(receipt?JSON.stringify(receipt,null,2):'Sin recibo.');
@@ -58,5 +66,5 @@ if(mode==='audit'){
  process.exit(0);
 }
 
-console.error('Uso: ael-accept.mjs sign [--key <priv>] [--principal <nombre>] | verify | audit [--expect absent|present] | state');
+console.error('Uso: ael-accept.mjs sign [--key <priv>] [--principal <nombre>] | verify | audit [--expect absent|present] | state | tree');
 process.exit(2);

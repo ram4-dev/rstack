@@ -128,13 +128,14 @@
 <polyline points="1120,585 1120,618 800,618 800,602" class="a" marker-end="url(#m)"/>
 <text x="1000" y="612" text-anchor="middle" font-size="12" class="lbl">wake o check_answers</text>
 <rect x="600" y="645" width="210" height="102" rx="10" class="b rs"/>
-<text x="705" y="668" text-anchor="middle" font-size="13" font-weight="700" class="t">Spec AEL</text>
-<text x="705" y="685" text-anchor="middle" font-size="12" font-weight="400" class="t">el worker lo propone</text>
+<text x="705" y="668" text-anchor="middle" font-size="13" font-weight="700" class="t">Diseño AEL</text>
+<text x="705" y="685" text-anchor="middle" font-size="12" font-weight="400" class="t">el worker escribe .ael/</text>
 <text x="705" y="701" text-anchor="middle" font-size="12" font-weight="400" class="t">Architect: PASS o CAMBIOS</text>
-<text x="705" y="717" text-anchor="middle" font-size="12" font-weight="400" class="t">lo firma el Captain o Rama</text>
+<text x="705" y="717" text-anchor="middle" font-size="12" font-weight="400" class="t">el Captain confirma y firma</text>
 <text x="705" y="733" text-anchor="middle" font-size="12" font-weight="400" class="t">.ael/ + accept.json.sig</text>
 <polyline points="705,604 705,643" class="a" marker-start="url(#m)" marker-end="url(#m)"/>
-<text x="713" y="628" font-size="12" class="lbl">si toca .ael/</text>
+<text x="697" y="622" text-anchor="end" font-size="12" class="lbl">si el Captain</text>
+<text x="697" y="636" text-anchor="end" font-size="12" class="lbl">pidió diseño</text>
 <polyline points="580,602 580,775 450,775 450,840" class="a" marker-end="url(#m)"/>
 <text x="470" y="768" text-anchor="middle" font-size="12" class="lbl">código listo y commiteado</text>
 <polyline points="1095,832 1095,760 830,760 830,602" class="a" marker-end="url(#m)"/>

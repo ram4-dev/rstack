@@ -214,3 +214,27 @@ test('a repo without `.ael/` has nothing to accept, so it is not blocked', async
  assert.equal(receipt.none, true)
  assert.equal(decideAel({ acceptance: 'aceptar un cambio de `.ael/` con `ael check --yes`', receipt }).ok, true)
 })
+
+test('a receipt signed on the Captain checkout verifies on the worker draft it was sent to', ()=>{
+ const clone=()=>{
+  const dir=repo();
+  execFileSync('git',['-C',dir,'init','-q']);
+  execFileSync('git',['-C',dir,'remote','add','origin','https://github.com/o/repo.git']);
+  return dir;
+ };
+ const worker=clone();
+ const captain=clone();
+ writeFileSync(join(worker,'.ael/system.k'),'ael.Component("ledger") {}\nael.Component("rewards") {}\n');
+ copyFileSync(join(worker,'.ael/system.k'),join(captain,'.ael/system.k'));
+ const tree=execFileSync('node',[new URL('../ael-accept.mjs',import.meta.url).pathname,'tree','--root',worker],{encoding:'utf8'}).trim();
+ assert.equal(tree,treeHash(captain));
+ const {path,pub}=key(captain,'captain');
+ allow(captain,'captain-repo',pub);
+ allow(worker,'captain-repo',pub);
+ signReceipt({repoDir:captain,key:path,principal:'captain-repo'});
+ assert.equal(verifyReceipt(worker).valid,false);
+ for(const file of [RECEIPT,SIGNATURE])copyFileSync(join(captain,file),join(worker,file));
+ const receipt=verifyReceipt(worker);
+ assert.equal(receipt.valid,true,receipt.reason);
+ assert.equal(receipt.principal,'captain-repo');
+});
