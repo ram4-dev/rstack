@@ -85,7 +85,6 @@ console.log(check ? '\nTodo en orden.' : `\nArchitect de ${project} listo. AnotÃ
 // Si faltan las claves y hay vault-env, las trae de ahÃ­: el agente no ve los valores ni los imprime.
 function withVault(fill) {
   fill();
-  if (process.env.CAPY_API_KEY && process.env.AN_OWNER_KEY) return;
   if (process.env.RSTACK_ARCHITECT_VAULT === '1') return;
   let vault;
   try {
@@ -93,8 +92,16 @@ function withVault(fill) {
   } catch {
     return;
   }
+  let listed = '';
   try {
-    const out = execFileSync(vault, ['run', '--names', 'CAPY_API_KEY', '--', process.execPath, process.argv[1], ...process.argv.slice(2)], {
+    listed = execFileSync(vault, ['list'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+  } catch {
+    return;
+  }
+  const names = ['CAPY_API_KEY', 'AN_OWNER_KEY'].filter(name => !process.env[name] && listed.includes(name));
+  if (!names.length) return;
+  try {
+    const out = execFileSync(vault, ['run', '--names', names.join(','), '--', process.execPath, process.argv[1], ...process.argv.slice(2)], {
       encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env: {...process.env, RSTACK_ARCHITECT_VAULT: '1'},
     });
     process.stdout.write(out);
