@@ -147,3 +147,15 @@ test('replaying the old receipt on a reverted tree from a newer base fails', () 
   assert.equal(result.ok, false);
   assert.match(result.reason, /se firmó partiendo de/);
 });
+
+test('a spec file with a non-ASCII name does not break the tree hash or the gate', () => {
+  const trusted = key(mkdtempSync(join(tmpdir(), 'keys-')), 'rama');
+  const {dir, git} = repo(trusted);
+  writeFileSync(join(dir, '.ael/señal.k'), 'ael.Component("señal") {}\n');
+  const base = commit(git, 'base con nombre no ascii');
+  writeFileSync(join(dir, '.ael/system.k'), 'ael.Component("ledger") {}\nael.Component("rewards") {}\n');
+  signReceipt({repoDir: dir, key: trusted.path, principal: 'rama', base});
+  commit(git, 'cambio');
+  const result = verify(dir, base);
+  assert.equal(result.ok, true, result.reason);
+});

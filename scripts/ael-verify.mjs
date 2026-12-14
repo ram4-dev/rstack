@@ -44,8 +44,9 @@ function atRev(root, rev, path) {
 function treeHashAt(root, rev) {
   let files;
   try {
-    files = execFileSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', rev, '--', '.ael'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']})
-      .split('\n')
+    // -z: git no comilla ni escapa los nombres raros, así un archivo no ASCII no rompe el hash.
+    files = execFileSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', '-z', rev, '--', '.ael'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']})
+      .split('\0')
       .filter(path => path && !path.startsWith('.ael/.gen/'));
   } catch {
     return null;
