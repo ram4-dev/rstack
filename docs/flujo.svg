@@ -28,6 +28,7 @@
 <text x="28" y="493" font-size="13" font-weight="700" class="t">3</text>
 <text x="28" y="515" font-size="12" class="muted">issue-worker</text>
 <text x="28" y="531" font-size="12" class="muted">= pstack</text>
+<text x="28" y="547" font-size="12" class="muted">spec AEL</text>
 <text x="48" y="493" font-size="14" font-weight="700" class="t">Resolver</text>
 <rect x="10" y="685" width="1195" height="215" rx="14" class="band"/>
 <text x="28" y="713" font-size="13" font-weight="700" class="t">4</text>
@@ -79,7 +80,7 @@
 <text x="505.0" y="388.2" text-anchor="middle" font-size="12" font-weight="400" class="t">cerrados como</text>
 <text x="505.0" y="404.2" text-anchor="middle" font-size="12" font-weight="400" class="t">completados?</text>
 <rect x="630" y="340" width="200" height="72" rx="10" class="b rs"/>
-<text x="730.0" y="363.6" text-anchor="middle" font-size="13" font-weight="700" class="t">Thread de T3</text>
+<text x="730.0" y="363.6" text-anchor="middle" font-size="13" font-weight="700" class="t">Sesión aislada</text>
 <text x="730.0" y="380.6" text-anchor="middle" font-size="13" font-weight="400" class="t">worktree propio</text>
 <text x="730.0" y="397.6" text-anchor="middle" font-size="13" font-weight="400" class="t">rama agent/issue-N-…</text>
 <rect x="855" y="345" width="165" height="62" rx="10" class="b gh"/>
@@ -122,8 +123,13 @@
 <polyline points="937.5,407 937.5,457 272.5,457 272.5,505" class="a" marker-end="url(#m)"/>
 <polyline points="355,545.0 375,545.0" class="a" marker-end="url(#m)"/>
 <polyline points="540,545.0 560,546.0" class="a" marker-end="url(#m)"/>
-<polyline points="850,546.0 870,545.0" class="a" marker-end="url(#m)"/>
-<polyline points="1030,545.0 1050,545.0" class="a" marker-end="url(#m)"/>
+<rect x="872" y="495" width="164" height="86" rx="10" class="b rs"/>
+<text x="954.0" y="518.0" text-anchor="middle" font-size="13" font-weight="700" class="t">Spec AEL</text>
+<text x="954.0" y="536.0" text-anchor="middle" font-size="12" font-weight="400" class="t">lo escribe el architect</text>
+<text x="954.0" y="552.0" text-anchor="middle" font-size="12" font-weight="400" class="t">lo firma el diseño</text>
+<text x="954.0" y="568.0" text-anchor="middle" font-size="12" font-weight="400" class="t">.ael/ + accept.json.sig</text>
+<polyline points="850,545.0 872,540.0" class="a" marker-end="url(#m)"/>
+<polyline points="1036,538.0 1050,545.0" class="a" marker-end="url(#m)"/>
 <text x="1040" y="537.0" text-anchor="middle" font-size="12" class="lbl">sí</text>
 <polyline points="1120.0,585 1120.0,625 780,625 780,602" class="a" marker-end="url(#m)"/>
 <text x="1000" y="620" text-anchor="middle" font-size="12" class="lbl">wake o check_answers</text>
@@ -197,7 +203,7 @@
 <text x="1238" y="597" font-size="12" class="t">y mergearla si el HEAD no</text>
 <text x="1238" y="613" font-size="12" class="t">tiene PASS o tiene un FAIL.</text>
 <text x="1238" y="629" font-size="12" class="t">Cubre gh, gh api y el tool</text>
-<text x="1238" y="645" font-size="12" class="t">de PR de T3.</text>
+<text x="1238" y="645" font-size="12" class="t">de PR del agente.</text>
 <text x="1238" y="677" font-size="12" font-weight="700" class="hk">PreToolUse</text>
 <text x="1238" y="695" font-size="12" class="t">Niega lanzar rstack:verifier</text>
 <text x="1238" y="711" font-size="12" class="t">con un modelo que no sea</text>

@@ -11,7 +11,7 @@ claude plugin install rstack@rstack
 
 ## El flujo, de un vistazo
 
-<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: planificar, despachar, resolver con pstack, review adversarial y aceptar; con la decisión de producto saliendo por Agent Inbox"></a>
+<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: planificar, despachar, resolver con pstack y el spec AEL firmado, review adversarial y aceptar; con la decisión de producto saliendo por Agent Inbox"></a>
 
 Cinco etapas, una dueña cada una, y dos cosas que no dependen del agente: los hooks del review y el spec firmado de AEL. Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
 
@@ -58,7 +58,7 @@ Cada sesión usa la clave de su agente (`~/.config/agent-notifications/<agente>.
 
 No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `agent/issue-*` (las del factory):
 
-- **niegan** abrir la PR, pasarla a lista, ponerle el label de review y mergearla (con `gh`, `gh api` o el tool de PR de T3) si el HEAD actual no tiene un `PASS` de `rstack:verifier`, o si tiene algún `FAIL`;
+- **niegan** abrir la PR, pasarla a lista, ponerle el label de review y mergearla (con `gh`, `gh api` o la herramienta de PR del agente) si el HEAD actual no tiene un `PASS` de `rstack:verifier`, o si tiene algún `FAIL`;
 - **niegan** lanzar el verifier con un modelo que no sea Opus;
 - **registran** el veredicto en `.git/rstack/verdicts/<sha>.jsonl` solo si el HEAD es el que revisó, el árbol está limpio y el transcript muestra que todas sus respuestas vinieron de Opus;
 - **no dejan cerrar el turno** con la PR abierta y el HEAD sin `PASS`, salvo que el issue esté en `falló`.
