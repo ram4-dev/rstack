@@ -143,6 +143,13 @@ else missing('No pude instalar el pre-commit: corré `ael hook install git-pre-c
 // Lo que escribió este setup lleva MARCA: si existe y coincide, no se toca; si tiene la marca y otra
 // versión de rstack la mejoró, se actualiza; si no tiene la marca, es de otro y no se pisa.
 const MARCA = 'Generado por rstack (scripts/ael-setup.mjs)';
+// Versiones anteriores de rstack no marcaban lo que escribían. El gate viejo se reconoce por sus
+// pasos, así un repo que ya lo tiene se actualiza sin que nadie edite el archivo a mano.
+function ours(current, file) {
+  if (file === WORKFLOW) return current.includes('GITHUB_STEP_SUMMARY') && current.includes('--fail-on-breaking') && current.includes('ael check --yes --strict');
+  return current.includes("const RECEIPT = '.rstack/ael/accept.json'") && current.includes("const NAMESPACE = 'rstack-ael'");
+}
+
 function generated(file, source, absent, created) {
   if (!existsSync(join(root, file))) {
     if (dry) return missing(absent);
@@ -151,7 +158,7 @@ function generated(file, source, absent, created) {
   }
   const current = readFileSync(join(root, file), 'utf8');
   if (current === source) return skip(`${file} ya está en la versión de este rstack`);
-  if (!current.includes(MARCA)) return skip(`${file} ya existe y no lo escribió rstack: no se pisa`);
+  if (!current.includes(MARCA) && !ours(current, file)) return skip(`${file} ya existe y no lo escribió rstack: no se pisa`);
   if (dry) return missing(`${file} es de una versión anterior de rstack: corré el setup para actualizarlo.`);
   write(file, source);
   did(`${file} actualizado`);
@@ -162,7 +169,7 @@ generated(VERIFY, verifySource(), `Falta ${VERIFY}.`, `${VERIFY} escrito`);
 const PROFILE = 'docs/issue-workflow.md';
 const profile = existsSync(join(root, PROFILE)) ? readFileSync(join(root, PROFILE), 'utf8') : '';
 const outside = [
-  ...(/^\|\s*chat de diseño\s*\|/m.test(profile) ? [] : [`El perfil (${PROFILE}) no declara \`chat de diseño\`: sin eso, un issue que pasa por diseño no tiene dónde discutirse.`]),
+  ...(/^\|\s*`?chat de diseño`?\s*\|/m.test(profile) ? [] : [`El perfil (${PROFILE}) no declara \`chat de diseño\`: sin eso, un issue que pasa por diseño no tiene dónde discutirse.`]),
   'El Architect del proyecto lo crea el Captain si todavía no existe (README de rstack → Poner un repo en marcha).',
 ];
 
