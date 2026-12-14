@@ -25,6 +25,7 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 | Las claves por repo (labels, `verificar`, `verificar formal`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
 | El despacho en una VM | [`factory/`](factory/README.md) |
+| Los modelos del flujo en Capy (implementación, verifier y fallback de cuota) | [`config/models.json`](config/models.json) |
 | Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
 | Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |

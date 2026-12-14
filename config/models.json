@@ -1,0 +1,18 @@
+{
+  "implementation": {
+    "model_id": "custom/deepseek-v4-flash",
+    "reasoning_mode": null
+  },
+  "verifier": {
+    "model_id": "anthropic/claude-opus-5-5",
+    "reasoning_mode": "high"
+  },
+  "codex_quota_fallback": {
+    "claude_opus": "openai/gpt-6.2-astra",
+    "claude_sonnet": "openai/gpt-6.2-sol",
+    "verifier": {
+      "model_id": "openai/gpt-6.2-astra",
+      "reasoning_mode": "high"
+    }
+  }
+}
