@@ -11,9 +11,9 @@ claude plugin install rstack@rstack
 
 ## El flujo, de un vistazo
 
-<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: planificar, despachar, resolver con pstack y el spec AEL firmado, review adversarial y aceptar; con la decisión de producto saliendo por Agent Inbox"></a>
+<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: planificar, despachar, preparar y diseñar (el worker escribe .ael/, el Architect lo audita en el chat y el Captain firma), resolver con pstack, review adversarial y aceptar; con la decisión de producto saliendo por Agent Inbox"></a>
 
-Cinco etapas, una dueña cada una, y dos cosas que no dependen del agente: los hooks del review y el spec firmado de AEL. Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
+Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los hooks del review y el spec firmado de AEL. Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
 
 ## Dónde está cada cosa
 
