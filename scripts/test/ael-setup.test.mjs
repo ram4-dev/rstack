@@ -70,6 +70,11 @@ test('leaves a repo ready and is idempotent', () => {
   // La primera PR que adopta `.ael/` no tiene base contra la que comparar: el gate no puede fallar por eso.
   assert.match(workflow, /cat-file -e "\$TARGET:\.ael\/kcl\.mod"/);
   assert.match(workflow, /Este PR adopta \.ael\//);
+  // Un cambio breaking aprobado no puede trabar el CI: la firma ya se verificó antes y el diff solo queda registrado.
+  assert.ok(workflow.indexOf('node .rstack/ael/verify.mjs') < workflow.indexOf('--fail-on-breaking'));
+  assert.match(workflow, /if \[ "\$STATUS" -eq 0 \]; then exit 0; fi/);
+  assert.match(workflow, /if \[ "\$STATUS" -ne 1 \]; then exit "\$STATUS"; fi/);
+  assert.match(workflow, /la aceptación firmada lo cubre/);
   assert.ok(existsSync(join(dir, '.rstack/ael/verify.mjs')));
   assert.ok(readFileSync(join(dir, '.git/hooks/pre-commit'), 'utf8').includes('ael'));
 
@@ -140,4 +145,18 @@ test('--generate creates one key per Captain and registers each with its princip
   const again = setup(dir, env, ['--generate', `captain-r4code=${join(keys, 'r4code')}`]);
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, /ya está/);
+});
+
+test('an existing workflow written by an older rstack gets updated, one written by hand is left alone', () => {
+  const dir = repo();
+  const env = workspace();
+  mkdirSync(join(dir, '.github/workflows'), {recursive: true});
+  writeFileSync(join(dir, '.github/workflows/ael.yml'), '# Generado por rstack (scripts/ael-setup.mjs): vieja\nname: AEL\n');
+  const updated = setup(dir, env, []);
+  assert.match(updated.stdout, /\.github\/workflows\/ael\.yml actualizado/);
+  assert.match(readFileSync(join(dir, '.github/workflows/ael.yml'), 'utf8'), /--fail-on-breaking/);
+  writeFileSync(join(dir, '.github/workflows/ael.yml'), 'name: AEL\n# de otro\n');
+  const kept = setup(dir, env, []);
+  assert.match(kept.stdout, /no lo escribió rstack: no se pisa/);
+  assert.equal(readFileSync(join(dir, '.github/workflows/ael.yml'), 'utf8'), 'name: AEL\n# de otro\n');
 });
