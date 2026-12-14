@@ -161,7 +161,7 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 ## Cambiar rstack
 
 1. Editá en una rama y validá: `node scripts/check-docs.mjs`, `node --test factory/test/*.test.mjs hooks/test/*.test.mjs` y `claude plugin validate .`.
-2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks.
+2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no el agente que lo escribió: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 
 El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).
