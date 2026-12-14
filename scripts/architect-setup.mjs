@@ -16,11 +16,11 @@
 // o con --owner-key <archivo>.
 // Con vault-env: vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- node scripts/architect-setup.mjs …
 import {execFileSync} from 'node:child_process';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {REGISTRY, agentName, brief, findArchitect, requestId, title} from './architect.mjs';
+import {REGISTRY, agentName, brief, findArchitect, requestId, title, withProfileRow} from './architect.mjs';
 
 const {values} = parseArgs({
   options: {
@@ -50,16 +50,19 @@ const missing = line => problems.push(line);
 
 for (const name of ['project', 'captain', 'device-id', 'ssh'])
   if (!values[name]) fail(`Falta --${name}.`);
-if (!process.env.CAPY_API_KEY) fail('Falta CAPY_API_KEY (Capy → Settings → API).');
-if (!process.env.AN_OWNER_KEY && values['owner-key']) process.env.AN_OWNER_KEY = readFileSync(values['owner-key'].replace(/^~(?=\/)/, homedir()), 'utf8').trim();
-if (!process.env.AN_OWNER_KEY) fail('Falta la clave owner de Agent Notifications: AN_OWNER_KEY o --owner-key <archivo>.');
+// Las claves salen del entorno, de --owner-key, o del vault: así el setup lo corre un agente solo.
+withVault(() => {
+  if (!process.env.AN_OWNER_KEY && values['owner-key'])
+    process.env.AN_OWNER_KEY = readFileSync(values['owner-key'].replace(/^~(?=\/)/, homedir()), 'utf8').trim();
+});
+if (!process.env.CAPY_API_KEY) fail('Falta CAPY_API_KEY: cargala en el vault (vault-env), exportala, o corré con --owner-key y el vault a mano.');
+if (!process.env.AN_OWNER_KEY) fail('Falta la clave owner de Agent Notifications: AN_OWNER_KEY, --owner-key <archivo> o el vault.');
 const project = values.project;
 const agent = agentName(project);
 const repos = values.repo?.length ? values.repo : [originRepo()].filter(Boolean);
 if (!repos.length) fail('No encuentro el repo: corré esto dentro del repo o pasá --repo dueño/repo.');
 
-profileChecks();
-for (const step of [anKey, anMembership, anRegistry, capyThread]) {
+for (const step of [ensureProfile, anKey, anMembership, anRegistry, capyThread]) {
   try {
     await step();
   } catch (error) {
@@ -73,6 +76,28 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(check ? '\nTodo en orden.' : `\nArchitect de ${project} listo. Anotá el thread en el PROJECT.md del Captain.`);
+
+// Si faltan las claves y hay vault-env, las trae de ahí: el agente no ve los valores ni los imprime.
+function withVault(fill) {
+  fill();
+  if (process.env.CAPY_API_KEY && process.env.AN_OWNER_KEY) return;
+  if (process.env.RSTACK_ARCHITECT_VAULT === '1') return;
+  let vault;
+  try {
+    vault = execFileSync('sh', ['-c', 'command -v vault-env'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim();
+  } catch {
+    return;
+  }
+  try {
+    const out = execFileSync(vault, ['run', '--names', 'CAPY_API_KEY,AN_OWNER_KEY', '--', process.execPath, process.argv[1], ...process.argv.slice(2)], {
+      encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env: {...process.env, RSTACK_ARCHITECT_VAULT: '1'},
+    });
+    process.stdout.write(out);
+    process.exit(0);
+  } catch (error) {
+    process.exit(error.status ?? 1);
+  }
+}
 
 function fail(message) {
   console.error(message);
@@ -88,17 +113,23 @@ function originRepo() {
   }
 }
 
-function profileChecks() {
+// El perfil del repo tiene que declarar el chat: la fila la pone este setup, no la mano de nadie.
+function ensureProfile() {
   if (!existsSync(join(root, '.ael'))) {
     missing(`${root} no tiene .ael/: el Architect audita specs de AEL, corré primero ael-setup.mjs.`);
     return;
   }
   const file = join(root, 'docs/issue-workflow.md');
-  const profile = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  const row = profile.match(/^\|\s*chat de diseño\s*\|\s*`?([^|`]+)`?\s*\|/m);
-  if (!row) missing(`El perfil (docs/issue-workflow.md) no declara \`chat de diseño\`: agregá la fila con \`${project}\`.`);
-  else if (row[1].trim() !== project) missing(`El perfil declara \`chat de diseño\` = \`${row[1].trim()}\`, no \`${project}\`.`);
-  else ok(`perfil: chat de diseño = ${project}`);
+  if (!existsSync(file)) return missing(`Falta ${file}: el perfil del repo, con la sección ## Perfil rstack.`);
+  const result = withProfileRow(readFileSync(file, 'utf8'), project);
+  if (!result.changed) {
+    if (result.reason) missing(`No pude agregar \`chat de diseño\` al perfil: ${result.reason}.`);
+    else ok(`perfil: chat de diseño = ${project}`);
+    return;
+  }
+  if (check) return missing(`El perfil no declara \`chat de diseño\` = \`${project}\`.`);
+  writeFileSync(file, result.markdown);
+  did(`perfil: chat de diseño = ${project}`);
 }
 
 async function call(base, token, method, path, body) {

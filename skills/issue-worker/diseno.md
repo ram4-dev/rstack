@@ -63,7 +63,7 @@ El Architect no escribe spec ni código, y no firma. Corre donde no hay claves d
 
 ## El Architect del proyecto
 
-Es uno por proyecto y persistente, como el Captain, pero no es otro Captain: es un thread de su tripulación que no despacha, no planifica y no tiene tripulación propia. Lo crea [`scripts/architect-setup.mjs`](../../scripts/architect-setup.mjs) al poner en marcha el repo (ver [Poner un repo en marcha](../../README.md#poner-un-repo-en-marcha)), y el Captain anota su thread en su PROJECT.md.
+Es uno por proyecto y persistente, como el Captain, pero no es otro Captain: es un thread de su tripulación que no despacha, no planifica y no tiene tripulación propia. Lo crea [`scripts/architect-setup.mjs`](../../scripts/architect-setup.mjs), que también deja la fila `chat de diseño` en el perfil, al poner en marcha el repo (ver [Poner un repo en marcha](../../README.md#poner-un-repo-en-marcha)), y el Captain anota su thread en su PROJECT.md.
 
 «Persistente» quiere decir que siempre hay uno, no que tenga memoria propia. Lo que necesita vive afuera, y un Architect nuevo sigue desde ahí:
 
