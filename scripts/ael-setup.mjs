@@ -140,18 +140,24 @@ else if (dry) missing('Falta el pre-commit de AEL.');
 else if (works('ael', ['hook', 'install', 'git-pre-commit', '--root', root])) did('pre-commit instalado');
 else missing('No pude instalar el pre-commit: corré `ael hook install git-pre-commit`.');
 
-if (existsSync(join(root, WORKFLOW))) skip(`${WORKFLOW} ya existe`);
-else if (dry) missing(`Falta el gate de CI en ${WORKFLOW}.`);
-else {
-  write(WORKFLOW, workflow());
-  did(`gate de CI en ${WORKFLOW}`);
+// Lo que escribió este setup lleva MARCA: si existe y coincide, no se toca; si tiene la marca y otra
+// versión de rstack la mejoró, se actualiza; si no tiene la marca, es de otro y no se pisa.
+const MARCA = 'Generado por rstack (scripts/ael-setup.mjs)';
+function generated(file, source, absent, created) {
+  if (!existsSync(join(root, file))) {
+    if (dry) return missing(absent);
+    write(file, source);
+    return did(created);
+  }
+  const current = readFileSync(join(root, file), 'utf8');
+  if (current === source) return skip(`${file} ya está en la versión de este rstack`);
+  if (!current.includes(MARCA)) return skip(`${file} ya existe y no lo escribió rstack: no se pisa`);
+  if (dry) return missing(`${file} es de una versión anterior de rstack: corré el setup para actualizarlo.`);
+  write(file, source);
+  did(`${file} actualizado`);
 }
-if (existsSync(join(root, VERIFY))) skip(`${VERIFY} ya existe`);
-else if (dry) missing(`Falta ${VERIFY}.`);
-else {
-  write(VERIFY, verifySource());
-  did(`${VERIFY} escrito`);
-}
+generated(WORKFLOW, workflow(), `Falta el gate de CI en ${WORKFLOW}.`, `gate de CI en ${WORKFLOW}`);
+generated(VERIFY, verifySource(), `Falta ${VERIFY}.`, `${VERIFY} escrito`);
 
 const PROFILE = 'docs/issue-workflow.md';
 const profile = existsSync(join(root, PROFILE)) ? readFileSync(join(root, PROFILE), 'utf8') : '';
@@ -174,7 +180,8 @@ console.log(
 );
 
 function workflow() {
-  return `name: AEL
+  return `# ${MARCA}: no lo edites a mano, se actualiza solo al correr el setup.
+name: AEL
 
 on:
   pull_request:
@@ -206,7 +213,19 @@ jobs:
         run: ael check --yes --strict --base "\${{ steps.base.outputs.target }}"
       - name: Qué cambió en el diseño
         if: steps.base.outputs.adopts != 'true'
-        run: ael diff --base "\${{ steps.base.outputs.target }}" HEAD --fail-on-breaking >> "\$GITHUB_STEP_SUMMARY"
+        run: |
+          TARGET="\${{ steps.base.outputs.target }}"
+          set +e
+          ael diff --base "\$TARGET" HEAD --fail-on-breaking >> "\$GITHUB_STEP_SUMMARY"
+          STATUS=\$?
+          set -e
+          if [ "\$STATUS" -eq 0 ]; then exit 0; fi
+          # Un cambio que rompe el spec no bloquea cuando la aceptación firmada lo cubre: el paso
+          # anterior ya verificó el recibo contra allowed_signers y contra este mismo .ael/.
+          if [ "\$STATUS" -ne 1 ]; then exit "\$STATUS"; fi
+          echo "" >> "\$GITHUB_STEP_SUMMARY"
+          echo "El cambio rompe el spec y la aceptación firmada lo cubre: no bloquea. Revisalo arriba y en \`git diff \$TARGET -- .ael/\`." >> "\$GITHUB_STEP_SUMMARY"
+          ael diff --base "\$TARGET" HEAD >> "\$GITHUB_STEP_SUMMARY"
       - name: Este PR adopta .ael/
         if: steps.base.outputs.adopts == 'true'
         run: |
@@ -218,6 +237,7 @@ jobs:
 // Vive en el repo para que el gate siga en pie aunque rstack no esté instalado en el runner.
 function verifySource() {
   return `#!/usr/bin/env node
+// ${MARCA}: no lo edites a mano, se actualiza solo al correr el setup.
 // Lo que corre el CI antes de mirar el código: la aceptación firmada tiene que cerrar con este \`.ael/\`.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
