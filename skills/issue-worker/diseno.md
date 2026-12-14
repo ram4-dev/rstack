@@ -40,7 +40,7 @@ El Architect no escribe spec ni código, y no firma. Corre donde no hay claves d
 ## Secuencia
 
 1. **Propuesta.** Antes de tocar código, el worker escribe el cambio en `.ael/` y corre `ael check` sin `--yes`. Sale 3 (`model/readonly-spec`) cuando lo único que falta es la aceptación; cualquier otro error se arregla antes de publicar. No commitea `.ael/` todavía.
-2. **Publicación.** En el chat del issue ([Agent Notifications](../agent-notifications/SKILL.md)) publica la versión `vN`: qué cambia y por qué, alternativas descartadas, límites, cómo se van a verificar las garantías, el parche (`git add -N .ael && git diff -- .ael/`) y el hash de `node $P/hooks/ael-accept.mjs tree`. Avisa al Captain por el canal directo y pausa la implementación.
+2. **Publicación.** En el chat del issue ([Agent Notifications](../agent-notifications/SKILL.md)) publica la versión `vN`: qué cambia y por qué, alternativas descartadas, límites, cómo se van a verificar las garantías, el parche (`git add -N .ael && git diff -- .ael/`) y el hash de `node $P/hooks/ael-accept.mjs tree`. Un mensaje del chat admite hasta 8000 caracteres: si el parche no entra, partilo en mensajes `vN (1/k)`, `vN (2/k)`… con un `requestId` por parte. Avisa al Captain por el canal directo y pausa la implementación.
 3. **Auditoría.** El Captain le pasa al Architect el proyecto, repo, issue y versión. El Architect lee el issue, el parche y el estado del spec en la base, lo cruza con los otros diseños en curso del proyecto, y publica `CAMBIOS` con observaciones concretas o `PASS` sobre `vN` y su hash. Le reporta el veredicto al Captain por el canal directo.
 4. **Cambios.** Con `CAMBIOS`, el worker publica `vN+1` en el mismo hilo y vuelve al paso 3. Un PASS vale solo para la versión y el hash que nombra.
 5. **Firma.** Con el PASS directo del Architect, el Captain aplica el parche sobre la base y comprueba que el hash coincide. Firma con su clave (en pve; el principal es el de `allowed_signers`) y le manda al worker, en la confirmación directa, el contenido de `accept.json` y `accept.json.sig`:
@@ -63,6 +63,18 @@ El Architect no escribe spec ni código, y no firma. Corre donde no hay claves d
 
 ## El Architect del proyecto
 
-Es uno por proyecto y persistente, como el Captain, pero no es otro Captain: es un thread de su tripulación que no despacha, no planifica y no tiene tripulación propia. Lo crea el Captain al poner en marcha el repo (ver [Poner un repo en marcha](../../README.md#poner-un-repo-en-marcha)), si todavía no existe, y anota su código en su PROJECT.md.
+Es uno por proyecto y persistente, como el Captain, pero no es otro Captain: es un thread de su tripulación que no despacha, no planifica y no tiene tripulación propia. Lo crea [`scripts/architect-setup.mjs`](../../scripts/architect-setup.mjs) al poner en marcha el repo (ver [Poner un repo en marcha](../../README.md#poner-un-repo-en-marcha)), y el Captain anota su thread en su PROJECT.md.
+
+«Persistente» quiere decir que siempre hay uno, no que tenga memoria propia. Lo que necesita vive afuera, y un Architect nuevo sigue desde ahí:
+
+| Qué | Dónde |
+|---|---|
+| Las decisiones del sistema, con razones y alternativas | `.ael/` de cada repo (`ael history`) |
+| Cada revisión de un issue: versiones, observaciones, veredicto | El hilo del issue en el chat de diseño |
+| PASS vigentes, diseños en curso y su orden, criterios fijados | El registro: hilo `rstack/architect#1` del chat del proyecto |
+| Quién es | La clave `architect-<proyecto>` en Agent Notifications, en la VPS donde corre |
+| Dónde corre | Un thread de la tripulación del Captain, en una VPS de workers, sin claves de firma |
+
+No ocupa lugar de worker: el factory no lo cuenta en el cupo de la máquina.
 
 No espera a nadie: si pide cambios en un issue, pasa al siguiente. Revisa de a una propuesta, y el orden lo pone el Captain. Si la cola crece, el Captain puede lanzar revisores temporales que analizan en paralelo y terminan; el PASS lo da solo el Architect.

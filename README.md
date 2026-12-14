@@ -52,6 +52,7 @@ El MCP viaja con el plugin y con el sync de las VPS: no hay que clonar ni compil
 - `check_answers` trae las respuestas nuevas y las marca entregadas; `wait_answer` existe solo para cuando de verdad no hay nada más que hacer.
 - `wake` avisa cuando la respuesta llega: `capy:<thread>`, un webhook, o `claude:`/`codex:`/`opencode:` si hay un `an watch` en la máquina.
 - `chat_list`, `chat_read` y `chat_post` son la conversación de diseño por issue. Es información, no autorización: un PASS leído ahí no habilita implementar.
+- Los agentes que no hablan MCP, como un thread de Capy o el Architect, usan el CLI: el sync lo deja en `~/.local/bin/an` y toma la clave de `AN_AGENT` igual que el MCP.
 
 El dueño responde desde el celular, sin terminal. Lo que bloquea aparece primero, y cada pregunta conserva el contexto y los gráficos que la explican.
 
@@ -90,7 +91,15 @@ Tres pasos, una vez por repo:
 
 1. **Los archivos y las claves**, con `ael-setup` (abajo).
 2. **El chat de diseño**: la clave `chat de diseño` en el [perfil](skills/issue-worker/perfil.md) del repo, y en la app de Agent Notifications (Preferencias → Chat por proyecto) las claves de los workers y del Architect habilitadas para ese proyecto.
-3. **El Architect del proyecto**, si todavía no existe. Lo crea el Captain como un thread común de su tripulación, no como otro Captain, en una VPS de workers y con [`agents/architect.md`](agents/architect.md) como brief, y anota su código en su PROJECT.md. Si el proyecto ya tiene uno, el repo nuevo lo comparte.
+3. **El Architect del proyecto**, con [`scripts/architect-setup.mjs`](scripts/architect-setup.mjs). Es un thread de la tripulación del Captain, no otro Captain. Si el proyecto ya tiene uno, el repo nuevo lo comparte y el script lo deja como está.
+
+```sh
+vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- \
+  node scripts/architect-setup.mjs --project r4code --captain "R4 Manager" --device-id <machine id> --ssh ovh-agents
+vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- node scripts/architect-setup.mjs … --check   # audita sin escribir
+```
+
+Crea la clave `architect-<proyecto>` en Agent Notifications y la escribe en la VPS sin mostrarla, la habilita en el chat del proyecto, abre el hilo de registro `rstack/architect#1` y crea el thread en la tripulación con el brief de [`agents/architect.md`](agents/architect.md). Si el thread está archivado, lo reactiva; con `--thread <id>` adopta uno que ya existe. Correrlo dos veces no crea dos Architects. Dónde guarda cada cosa está en [`diseno.md`](skills/issue-worker/diseno.md#el-architect-del-proyecto).
 
 ```sh
 node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más

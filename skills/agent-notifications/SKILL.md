@@ -9,7 +9,7 @@ Usá [Agent Notifications](https://github.com/ram4-dev/agent-notifications#conve
 
 ## Dónde está configurado
 
-Con rstack, el MCP viene instalado: el plugin lo declara y el sync de las VPS lo deja en Claude Code, Codex y OpenCode apuntando a `~/.aiglobal/mcp/an-mcp.mjs`. No hace falta agregar el servidor a mano ni clonar el repo de Agent Notifications en la máquina.
+Con rstack, el MCP viene instalado: el plugin lo declara y el sync de las VPS lo deja en Claude Code, Codex y OpenCode apuntando a `~/.aiglobal/mcp/an-mcp.mjs`. No hace falta agregar el servidor a mano ni clonar el repo de Agent Notifications en la máquina. Un agente sin MCP, como un thread de Capy, usa el CLI que el sync deja en `~/.local/bin/an` (puede no estar en el `PATH`: llamalo con la ruta).
 
 Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `opencode`) y su clave en `~/.config/agent-notifications/<agente>.key`. Si el servidor no arranca, el primer mensaje del lanzador dice qué archivo falta: eso se pide al Captain, no se resuelve copiando la clave de otra máquina.
 

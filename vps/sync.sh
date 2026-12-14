@@ -56,7 +56,7 @@ fi
 # corrida igual que las reglas. La clave del agente vive en la máquina, no en el repo.
 MCP_DIR="$AIGLOBAL/mcp"
 mkdir -p "$MCP_DIR"
-for file in agent-notifications.mjs an-mcp.mjs; do
+for file in agent-notifications.mjs an-mcp.mjs an-cli.mjs an.mjs; do
   if curl -fsSL "https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/mcp/$file" -o "$MCP_DIR/$file.next"; then
     if cmp -s "$MCP_DIR/$file.next" "$MCP_DIR/$file" 2>/dev/null; then
       rm -f "$MCP_DIR/$file.next"
@@ -68,6 +68,11 @@ for file in agent-notifications.mjs an-mcp.mjs; do
     rm -f "$MCP_DIR/$file.next"
   fi
 done
+# El CLI `an`, para los agentes que no hablan MCP (los threads de Capy, el Architect).
+if [ -f "$MCP_DIR/an.mjs" ] && [ -f "$MCP_DIR/an-cli.mjs" ]; then
+  chmod +x "$MCP_DIR/an.mjs"
+  mkdir -p "$HOME/.local/bin" && ln -sf "$MCP_DIR/an.mjs" "$HOME/.local/bin/an"
+fi
 if [ -f "$MCP_DIR/an-mcp.mjs" ] && command -v node >/dev/null 2>&1; then
   curl -fsSL "https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/mcp/mcp-config.mjs" -o "$MCP_DIR/mcp-config.mjs" \
     && node "$MCP_DIR/mcp-config.mjs" "$MCP_DIR/an-mcp.mjs" | sed 's/^/  /'
