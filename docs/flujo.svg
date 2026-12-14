@@ -116,9 +116,9 @@
 <text x="950.0" y="549.2" text-anchor="middle" font-size="12" font-weight="400" class="t">producto, datos</text>
 <text x="950.0" y="565.2" text-anchor="middle" font-size="12" font-weight="400" class="t">o permisos?</text>
 <rect x="1050" y="505" width="140" height="80" rx="10" class="b own"/>
-<text x="1120.0" y="532.5" text-anchor="middle" font-size="13" font-weight="700" class="t">agent:question</text>
-<text x="1120.0" y="549.5" text-anchor="middle" font-size="13" font-weight="400" class="t">AskUserQuestion</text>
-<text x="1120.0" y="566.5" text-anchor="middle" font-size="13" font-weight="400" class="t">responde el dueño</text>
+<text x="1120.0" y="529.5" text-anchor="middle" font-size="13" font-weight="700" class="t">agent:question</text>
+<text x="1120.0" y="546.5" text-anchor="middle" font-size="13" font-weight="400" class="t">Agent Inbox · MCP</text>
+<text x="1120.0" y="563.5" text-anchor="middle" font-size="13" font-weight="400" class="t">responde el dueño</text>
 <polyline points="937.5,407 937.5,457 272.5,457 272.5,505" class="a" marker-end="url(#m)"/>
 <polyline points="355,545.0 375,545.0" class="a" marker-end="url(#m)"/>
 <polyline points="540,545.0 560,546.0" class="a" marker-end="url(#m)"/>
@@ -126,7 +126,7 @@
 <polyline points="1030,545.0 1050,545.0" class="a" marker-end="url(#m)"/>
 <text x="1040" y="537.0" text-anchor="middle" font-size="12" class="lbl">sí</text>
 <polyline points="1120.0,585 1120.0,625 780,625 780,602" class="a" marker-end="url(#m)"/>
-<text x="1000" y="620" text-anchor="middle" font-size="12" class="lbl">respuesta</text>
+<text x="1000" y="620" text-anchor="middle" font-size="12" class="lbl">wake o check_answers</text>
 <rect x="330" y="730" width="240" height="96" rx="10" class="b rs"/>
 <text x="450.0" y="757.0" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:verifier · Opus</text>
 <text x="450.0" y="774.0" text-anchor="middle" font-size="13" font-weight="400" class="t">lee solo el issue y el diff</text>

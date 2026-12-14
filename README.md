@@ -21,6 +21,7 @@ claude plugin install rstack@rstack
 | El despacho en una VM | [`factory/`](factory/README.md) |
 | Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
+| Preguntarle al dueño sin frenar la sesión | [MCP de Agent Notifications](mcp/) · [skill](skills/agent-notifications/SKILL.md) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
 | Probar un flujo que pide email o varios usuarios | [`agentmail`](skills/agentmail/SKILL.md) |
@@ -30,7 +31,22 @@ claude plugin install rstack@rstack
 
 **Captain**: en la VM del despacho, con Claude Code. `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` y `factory/`. No corre playbooks, ni TDD, ni verificación formal, ni toca la PR.
 
-**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`.
+**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`. Cuando una decisión de producto o un permiso lo traba, pregunta por Agent Inbox y sigue con lo demás.
+
+## Preguntar sin frenar la sesión
+
+Una sesión desatendida no puede quedarse esperando a una persona. Cuando el playbook llega a una decisión de producto, a un dato que solo tiene el dueño o a un permiso, la pregunta va a **Agent Inbox** y la sesión sigue con todo lo que no depende de la respuesta.
+
+El MCP viaja con el plugin y con el sync de las VPS: no hay que clonar ni compilar nada en la máquina.
+
+- `ask` deja la pregunta en la bandeja con proyecto, contexto, opciones y prioridad. Vuelve al instante con un id.
+- `check_answers` trae las respuestas nuevas y las marca entregadas; `wait_answer` existe solo para cuando de verdad no hay nada más que hacer.
+- `wake` avisa cuando la respuesta llega: `capy:<thread>`, un webhook, o `claude:`/`codex:`/`opencode:` si hay un `an watch` en la máquina.
+- `chat_list`, `chat_read` y `chat_post` son la conversación de diseño por issue. Es información, no autorización: un PASS leído ahí no habilita implementar.
+
+El dueño responde desde el celular, sin terminal. Lo que bloquea aparece primero, y cada pregunta conserva el contexto y los gráficos que la explican.
+
+Cada sesión usa la clave de su agente (`~/.config/agent-notifications/<agente>.key`, permisos 600). Las claves se crean y se revocan desde la app; no van al repo.
 
 ## El review adversarial es obligatorio
 
