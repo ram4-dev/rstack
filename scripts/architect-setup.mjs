@@ -12,8 +12,8 @@
 //   3. El hilo de registro del proyecto (rstack/architect#1), que es la memoria del Architect.
 //   4. El thread del Architect en la tripulación del Captain, en esa VPS. Si está archivado, lo reactiva.
 //
-// Necesita CAPY_API_KEY (Capy → Settings → API) y la clave owner de Agent Notifications, en AN_OWNER_KEY
-// o con --owner-key <archivo>.
+// Necesita CAPY_API_KEY (Capy → Settings → API) y la clave owner de Agent Notifications: en AN_OWNER_KEY,
+// con --owner-key <archivo>, o la que deja la app en ~/.config/agent-notifications/<owner>.key.
 // Con vault-env: vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- node scripts/architect-setup.mjs …
 import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
@@ -52,11 +52,16 @@ for (const name of ['project', 'captain', 'device-id', 'ssh'])
   if (!values[name]) fail(`Falta --${name}.`);
 // Las claves salen del entorno, de --owner-key, o del vault: así el setup lo corre un agente solo.
 withVault(() => {
+  // La clave owner sale del entorno, de --owner-key, o de donde la deja la app en esta máquina.
   if (!process.env.AN_OWNER_KEY && values['owner-key'])
     process.env.AN_OWNER_KEY = readFileSync(values['owner-key'].replace(/^~(?=\/)/, homedir()), 'utf8').trim();
+  if (!process.env.AN_OWNER_KEY) {
+    const local = join(homedir(), '.config/agent-notifications', `${process.env.AN_OWNER ?? 'rama'}.key`);
+    if (existsSync(local)) process.env.AN_OWNER_KEY = readFileSync(local, 'utf8').trim();
+  }
 });
 if (!process.env.CAPY_API_KEY) fail('Falta CAPY_API_KEY: cargala en el vault (vault-env), exportala, o corré con --owner-key y el vault a mano.');
-if (!process.env.AN_OWNER_KEY) fail('Falta la clave owner de Agent Notifications: AN_OWNER_KEY, --owner-key <archivo> o el vault.');
+if (!process.env.AN_OWNER_KEY) fail(`Falta la clave owner de Agent Notifications: AN_OWNER_KEY, --owner-key <archivo>, o ${join(homedir(), '.config/agent-notifications', (process.env.AN_OWNER ?? 'rama') + '.key')}.`);
 const project = values.project;
 const agent = agentName(project);
 const repos = values.repo?.length ? values.repo : [originRepo()].filter(Boolean);
@@ -89,7 +94,7 @@ function withVault(fill) {
     return;
   }
   try {
-    const out = execFileSync(vault, ['run', '--names', 'CAPY_API_KEY,AN_OWNER_KEY', '--', process.execPath, process.argv[1], ...process.argv.slice(2)], {
+    const out = execFileSync(vault, ['run', '--names', 'CAPY_API_KEY', '--', process.execPath, process.argv[1], ...process.argv.slice(2)], {
       encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env: {...process.env, RSTACK_ARCHITECT_VAULT: '1'},
     });
     process.stdout.write(out);
@@ -124,10 +129,10 @@ function ensureProfile() {
   const result = withProfileRow(readFileSync(file, 'utf8'), project);
   if (!result.changed) {
     if (result.reason) missing(`No pude agregar \`chat de diseño\` al perfil: ${result.reason}.`);
-    else ok(`perfil: chat de diseño = ${project}`);
+    else ok(`perfil: chat de diseño nombra ${project}`);
     return;
   }
-  if (check) return missing(`El perfil no declara \`chat de diseño\` = \`${project}\`.`);
+  if (check) return missing(result.current ? `El perfil declara otro proyecto en \`chat de diseño\`: ${result.current}` : `El perfil no declara \`chat de diseño\` = \`${project}\`.`);
   writeFileSync(file, result.markdown);
   did(`perfil: chat de diseño = ${project}`);
 }

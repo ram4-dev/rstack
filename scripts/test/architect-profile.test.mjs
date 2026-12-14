@@ -44,3 +44,10 @@ test('a file without the profile section is reported, never guessed', () => {
   assert.equal(changed, false);
   assert.match(reason, /Perfil rstack/);
 });
+
+test('a row whose key is written in backticks, like the real profiles, counts as existing', () => {
+  const real = '## Perfil rstack\n\n| Clave            | Valor |\n| ---------------- | ----- |\n| `dueño`          | rama  |\n| `chat de diseño` | `r4code` en Agent Notifications. |\n';
+  const result = withProfileRow(real, 'r4code');
+  assert.equal(result.changed, false);
+  assert.equal(result.markdown, real);
+});
