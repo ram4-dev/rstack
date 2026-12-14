@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Firma, verifica y audita la aceptación de `.ael/`. Uso:
-//   node hooks/ael-accept.mjs sign [--key <clave privada>] [--principal <nombre>]
+//   node hooks/ael-accept.mjs sign [--key <clave privada>] [--principal <nombre>] [--base <rama o commit>]
 //   node hooks/ael-accept.mjs verify [--root <repo>]
 //   node hooks/ael-accept.mjs audit [--expect absent|present] [--root <repo>]
 //   node hooks/ael-accept.mjs tree [--root <repo>]
 // Cada repo tiene sus claves: las rutas y `.rstack/ael/allowed_signers` salen del repo donde corrés esto.
+import {execFileSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -22,10 +23,20 @@ if(mode==='sign'){
   process.exit(2);
  }
  const principal=flag('principal')??process.env.RSTACK_DESIGN_PRINCIPAL??key.split('/').pop();
- const receipt=signReceipt({repoDir,key,principal});
+ const base=flag('base')??(defaultBase(repoDir));
+ const receipt=signReceipt({repoDir,key,principal,base});
  console.log(`Firmado: .ael/ ${receipt.tree.slice(0,12)} por ${receipt.principal}, ${receipt.at}`);
+ console.log(`Base: ${base} ${receipt.base?`(.ael/ ${receipt.base.slice(0,12)})`:'(sin .ael/)'}`);
  console.log('Commité .rstack/ael/accept.json y accept.json.sig con el cambio de spec.');
  process.exit(0);
+}
+
+// La base de un cambio es la rama principal de la que parte: origin/main si existe, si no el commit anterior.
+function defaultBase(repoDir){
+ for(const ref of ['origin/main','origin/master','HEAD']){
+  try{execFileSync('git',['-C',repoDir,'rev-parse','--verify','--quiet',`${ref}^{commit}`],{stdio:['ignore','ignore','ignore']});return ref;}catch{}
+ }
+ return null;
 }
 
 if(mode==='verify'){

@@ -48,6 +48,16 @@ export function treeHash(repoDir){
  return lines.length?sha256(lines.join('\n')):null;
 }
 
+// Hash del `.ael/` de una revisión de git, sin tocar el árbol de trabajo; null si esa revisión no lo tiene.
+export function treeHashAt(repoDir,rev){
+ try{
+  const files=execFileSync('git',['-C',repoDir,'ls-tree','-r','--name-only',rev,'--','.ael'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).split('\n').filter(path=>path&&!path.startsWith('.ael/.gen/'));
+  if(!files.length)return null;
+  const lines=files.map(path=>`${path.slice('.ael'.length+1)}\0${sha256(execFileSync('git',['-C',repoDir,'show',`${rev}:${path}`],{stdio:['ignore','pipe','ignore']}))}`);
+  return sha256(lines.sort().join('\n'));
+ }catch{return null;}
+}
+
 export function readReceipt(repoDir){
  try{return JSON.parse(readFileSync(join(repoDir,RECEIPT),'utf8'));}catch{return null;}
 }
@@ -79,10 +89,14 @@ export function verifyReceipt(repoDir){
 const noReceipt='No hay aceptación firmada: el `.ael/` de este repo no lo firmó el rol de diseño. Firma con `node hooks/ael-accept.mjs sign` y commiteá el recibo.';
 
 // Firma el `.ael/` actual. Sin la privada del rol de diseño, esto no corre.
-export function signReceipt({repoDir,key,principal}){
+// `base` es la revisión de la que parte el cambio (origin/<rama>): el recibo queda atado a esa
+// transición, así el mismo recibo no sirve para volver a un estado viejo desde otro punto de partida.
+export function signReceipt({repoDir,key,principal,base}){
  const tree=treeHash(repoDir);
  if(!tree)throw new Error('No hay `.ael/` para firmar.');
+ if(base&&!/^[\w./-]+$/.test(base))throw new Error(`La base \`${base}\` no sirve como revisión de git.`);
  const receipt={version:1,repo:repoId(repoDir),tree,principal,at:new Date().toISOString()};
+ if(base)receipt.base=treeHashAt(repoDir,base);
  mkdirSync(join(repoDir,DIR),{recursive:true});
  writeFileSync(join(repoDir,RECEIPT),JSON.stringify(receipt,null,2)+'\n');
  // `ssh-keygen -Y sign` no pisa una firma existente: sin esto, volver a firmar deja la vieja y `verify` falla sin motivo.
