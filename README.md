@@ -90,13 +90,12 @@ Lo único que no se puede saltear es el paso de CI. El hook es local y se puede 
 Tres pasos, una vez por repo:
 
 1. **Los archivos y las claves**, con `ael-setup` (abajo).
-2. **El chat de diseño**: la clave `chat de diseño` en el [perfil](skills/issue-worker/perfil.md) del repo, y en la app de Agent Notifications (Preferencias → Chat por proyecto) las claves de los workers y del Architect habilitadas para ese proyecto.
+2. **El chat de diseño**: la clave `chat de diseño` en el [perfil](skills/issue-worker/perfil.md) del repo, y las identidades que publican habilitadas para ese proyecto. No alcanza con el Architect: los que publican la propuesta son los workers (`claude-*`, `codex-*`, `opencode-*`), y sin membresía el chat les responde 403. `architect-setup` hace las dos cosas: habilita al Architect y a todas esas claves, y agrega la fila del perfil si falta.
 3. **El Architect del proyecto**, con [`scripts/architect-setup.mjs`](scripts/architect-setup.mjs). Es un thread de la tripulación del Captain, no otro Captain. Si el proyecto ya tiene uno, el repo nuevo lo comparte y el script lo deja como está.
 
 ```sh
-vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- \
-  node scripts/architect-setup.mjs --project r4code --captain "R4 Manager" --device-id <machine id> --ssh ovh-agents
-vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- node scripts/architect-setup.mjs … --check   # audita sin escribir
+node scripts/architect-setup.mjs --project r4code --captain "R4 Manager" --device-id <machine id> --ssh ovh-agents
+node scripts/architect-setup.mjs … --check   # audita sin escribir
 ```
 
 Crea la clave `architect-<proyecto>` en Agent Notifications y la escribe en la VPS sin mostrarla, la habilita en el chat del proyecto, abre el hilo de registro `rstack/architect#1` y crea el thread en la tripulación con el brief de [`agents/architect.md`](agents/architect.md). Si el thread está archivado, lo reactiva; con `--thread <id>` adopta uno que ya existe. Correrlo dos veces no crea dos Architects.

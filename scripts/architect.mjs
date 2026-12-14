@@ -65,3 +65,13 @@ export function withProfileRow(markdown, project) {
   rows.push(row([PROFILE_KEY, value]));
   return {markdown: [...lines.slice(0, tableStart), ...rows, ...lines.slice(tableEnd + 1)].join('\n'), changed: true};
 }
+
+// Las identidades con las que un worker puede publicar en el chat. En esta org cada VPS tiene la
+// suya (claude-ovh, codex-oracle…), así que se toman las claves que empiezan con el nombre del
+// cliente. Solo las que tienen clave: una membresía sin clave no sirve para nada.
+export const WORKER_AGENTS = ['claude', 'codex', 'opencode'];
+
+export function workerAgents(existingKeys, wanted) {
+  if (wanted?.length) return wanted.map(name => name.trim().toLowerCase()).filter(name => existingKeys.includes(name));
+  return existingKeys.filter(name => WORKER_AGENTS.some(prefix => name === prefix || name.startsWith(`${prefix}-`)));
+}

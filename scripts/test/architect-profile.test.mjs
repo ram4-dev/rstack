@@ -51,3 +51,12 @@ test('a row whose key is written in backticks, like the real profiles, counts as
   assert.equal(result.changed, false);
   assert.equal(result.markdown, real);
 });
+
+import {WORKER_AGENTS, workerAgents} from '../architect.mjs';
+
+test('the worker identities enabled in the chat are the keys of every client, per machine', () => {
+  const keys = ['architect-r4code', 'claude-ovh', 'claude-oracle', 'codex-ovh', 'opencode-instabox', 'grokbot-ovh'];
+  assert.deepEqual(workerAgents(keys, undefined), ['claude-ovh', 'claude-oracle', 'codex-ovh', 'opencode-instabox']);
+  assert.deepEqual(workerAgents(['claude'], undefined), ['claude']);
+  assert.deepEqual(workerAgents(keys, ['Codex-Ovh', 'nadie']), ['codex-ovh']);
+});
