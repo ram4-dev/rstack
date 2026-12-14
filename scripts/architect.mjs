@@ -53,9 +53,12 @@ export function withProfileRow(markdown, project) {
     return cell.length > width ? cell : cell + ' '.repeat(width - cell.length);
   }).join(' | ') + ' |';
   const value = '`' + project + '` en Agent Notifications. El hilo de diseño de cada issue y el registro del Architect (`rstack/architect#1`).';
-  const existing = rows.findIndex(line => line.split('|')[1]?.trim() === PROFILE_KEY);
+  const cellKey = line => (line.split('|')[1] ?? '').trim().replace(/`/g, '').replace(/\*/g, '');
+  const existing = rows.findIndex(line => cellKey(line) === PROFILE_KEY);
   if (existing >= 0) {
-    if (rows[existing].split('|')[2]?.trim() === value) return {markdown, changed: false};
+    // Basta con que la fila nombre el proyecto: cómo lo explique es del repo, no del setup.
+    const cell = rows[existing].split('|')[2] ?? '';
+    if (cell.includes('`' + project + '`') || cell.includes(project)) return {markdown, changed: false, current: cell.trim()};
     rows[existing] = row([PROFILE_KEY, value]);
     return {markdown: [...lines.slice(0, tableStart), ...rows, ...lines.slice(tableEnd + 1)].join('\n'), changed: true};
   }
