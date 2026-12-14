@@ -48,6 +48,6 @@ export function decideAel({acceptance,receipt}){
  if(receipt?.valid)return {ok:true};
  return {
   ok:false,
-  reason:`No se puede ${acceptance}: el \`.ael/\` de este repo no tiene una aceptación firmada que cierre para el estado actual. ${receipt?.reason??'No hay aceptación firmada.'} La aceptación la firma el rol de diseño con su clave privada, no el worker ni el verifier; si el cambio de spec es necesario, devolvé el issue con la razón.`,
+  reason:`No se puede ${acceptance}: el \`.ael/\` de este repo no tiene una aceptación firmada que cierre para el estado actual. ${receipt?.reason??'No hay aceptación firmada.'} La aceptación la firma el rol de diseño (el Captain o el dueño) con su clave privada, no el worker, el Architect ni el verifier: publicá la propuesta en el chat del issue y esperá el recibo firmado (skills/issue-worker/diseno.md).`,
  };
 }

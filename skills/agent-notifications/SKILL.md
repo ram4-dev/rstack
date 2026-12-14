@@ -15,7 +15,7 @@ Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `op
 
 ## Antes de publicar
 
-El CLI `an` o el MCP de Agent Notifications deben incluir chat. Requieren `AN_URL` y `AN_KEY` del agente, con su nombre habilitado para el proyecto en `AN_CHAT_PROJECTS` del gateway. No imprimas claves ni uses una del owner. Si falta acceso o el servicio no responde, avisá al Captain por el canal directo. No des por aprobado el diseño.
+El CLI `an` o el MCP de Agent Notifications deben incluir chat. Requieren `AN_URL` y `AN_KEY` del agente, con su nombre habilitado para el proyecto: lo suma el dueño desde la app, en Preferencias → Chat por proyecto. No imprimas claves ni uses una del owner. Si falta acceso o el servicio no responde, avisá al Captain por el canal directo. No des por aprobado el diseño.
 
 ```sh
 an chat list --project "$PROJECT" --json
@@ -27,8 +27,10 @@ Con MCP usá `chat_list`, `chat_read` y `chat_post`. Elegí un `requestId` por m
 
 ## Revisión
 
-1. El Captain decide si hace falta diseño, identifica al worker y al Architect persistente del proyecto y comunica la asignación. Cada issue avanza en su propio hilo.
-2. El worker lee el hilo, publica la versión, la referencia exacta al diseño AEL, límites, alternativas y cómo verificar las garantías. Avisa directamente al Captain y pausa la implementación. El chat no despierta agentes.
-3. El Architect revisa esa versión contra la base y los diseños en curso. Publica `CAMBIOS` con observaciones concretas o `PASS` con la versión revisada. Reporta directamente al Captain proyecto, repo, issue, versión, referencia y veredicto. Mientras espera correcciones puede revisar otro issue.
-4. El Captain coteja el reporte directo del Architect asignado con la propuesta. Si pide cambios, el worker responde en el mismo hilo con una versión nueva. Solo la confirmación directa del Captain habilita implementar esa versión. Si cambia el diseño, se vuelve a revisar.
-5. La implementación y el verifier final siguen el flujo habitual. Una duda que requiere una decisión de Rama va por `an ask`, no por el chat.
+El criterio, los roles y la secuencia completa están en [`diseno.md`](../issue-worker/diseno.md). En el chat:
+
+1. El Captain decide si el issue necesita diseño y asigna al worker y al Architect del proyecto. Cada issue avanza en su propio hilo.
+2. El worker publica la versión `vN`: qué cambia y por qué, alternativas, límites, cómo verificar las garantías, el parche de `.ael/` y su hash. Avisa directamente al Captain y pausa la implementación. El chat no despierta agentes.
+3. El Architect audita esa versión contra la base y los diseños en curso. Publica `CAMBIOS` con observaciones concretas o `PASS` con la versión y el hash revisados, y se lo reporta directamente al Captain.
+4. Con `CAMBIOS`, el worker responde en el mismo hilo con una versión nueva. Con `PASS`, el Captain coteja el reporte directo del Architect, firma esa versión y le manda el recibo al worker. Solo esa confirmación directa habilita implementar. Si el diseño cambia, se vuelve a revisar.
+5. La implementación y el verifier final siguen el flujo habitual. Una duda que requiere una decisión del dueño va por `ask`, no por el chat.

@@ -153,8 +153,16 @@ else {
   did(`${VERIFY} escrito`);
 }
 
+const PROFILE = 'docs/issue-workflow.md';
+const profile = existsSync(join(root, PROFILE)) ? readFileSync(join(root, PROFILE), 'utf8') : '';
+const outside = [
+  ...(/^\|\s*chat de diseño\s*\|/m.test(profile) ? [] : [`El perfil (${PROFILE}) no declara \`chat de diseño\`: sin eso, un issue que pasa por diseño no tiene dónde discutirse.`]),
+  'El Architect del proyecto lo crea el Captain si todavía no existe (README de rstack → Poner un repo en marcha).',
+];
+
 console.log('');
 for (const line of done) console.log(`${dry && !audit ? '(seco) ' : ''}${line}`);
+console.log(`\nFuera de estos archivos:\n${outside.map(line => `  - ${line}`).join('\n')}`);
 if (problems.length) {
   console.error(`\n${problems.length} cosa(s) por resolver:\n${problems.map(problem => `  - ${problem}`).join('\n')}`);
   process.exit(1);
@@ -162,7 +170,7 @@ if (problems.length) {
 console.log(
   audit
     ? '\nTodo en orden.'
-    : `\nRepo listo. Firmá un cambio de \`.ael/\` desde la máquina del rol de diseño (rstack: \`node hooks/ael-accept.mjs sign\`) y commiteá \`.rstack/ael/accept.json\` con su firma.`,
+    : `\nRepo listo. Cada cambio de \`.ael/\` lo firma el Captain o el dueño desde su máquina (rstack: \`node hooks/ael-accept.mjs sign\`), y el recibo se commitea con el cambio: ver skills/issue-worker/diseno.md.`,
 );
 
 function workflow() {

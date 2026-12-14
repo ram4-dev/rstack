@@ -26,6 +26,7 @@ Cinco etapas, una dueña cada una, y dos cosas que no dependen del agente: los h
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
 | El despacho en una VM | [`factory/`](factory/README.md) |
 | Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
+| Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
 | Preguntarle al dueño sin frenar la sesión | [MCP de Agent Notifications](mcp/) · [skill](skills/agent-notifications/SKILL.md) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
@@ -37,7 +38,9 @@ Cinco etapas, una dueña cada una, y dos cosas que no dependen del agente: los h
 
 **Captain**: en la VM del despacho, con Claude Code. `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` y `factory/`. No corre playbooks, ni TDD, ni verificación formal, ni toca la PR.
 
-**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`. Cuando una decisión de producto o un permiso lo traba, pregunta por Agent Inbox y sigue con lo demás.
+**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`. Cuando una decisión de producto o un permiso lo traba, pregunta por Agent Inbox y sigue con lo demás. Si el despacho pide diseño, escribe el cambio de `.ael/` antes del código.
+
+**Architect**: uno por proyecto, persistente, en la tripulación del Captain. No es otro Captain: no despacha ni planifica. [`rstack:architect`](agents/architect.md) audita cada propuesta de diseño AEL en el chat del issue y responde PASS o CAMBIOS. No escribe spec ni código y no firma; por eso corre en una VPS de workers, lejos de las claves.
 
 ## Preguntar sin frenar la sesión
 
@@ -67,10 +70,12 @@ No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `
 
 ## El spec de AEL lo acepta el diseño, y se nota
 
-En un repo con `.ael/`, aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los cuatro comandos que aceptan son `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit`, y ninguno se gatea por rama ni por nombre de agente: un agente puede escribir una rama y puede decir cómo se llama. Se gatean por firma.
+En un repo con `.ael/`, el Captain decide al despachar si un issue pasa por diseño. Si pasa, el worker escribe el cambio de `.ael/` antes del código, el Architect lo audita en el chat del issue y el Captain confirma esa versión y la firma. El criterio y la secuencia están en [`diseno.md`](skills/issue-worker/diseno.md); lo que sigue es cómo la firma hace que nadie se saltee ese paso.
+
+Aceptar un cambio de spec no es una edición más: es el acto que borra la regla que alguien acaba de romper. Los cuatro comandos que aceptan son `ael check --yes`, `ael lock`, `AEL_ARCHITECT=1` y `git -c ael.architect=true commit`, y ninguno se gatea por rama ni por nombre de agente: un agente puede escribir una rama y puede decir cómo se llama. Se gatean por firma.
 
 - `.rstack/ael/allowed_signers` tiene las claves públicas del rol de diseño, y viaja en el repo.
-- La privada vive donde no llega un worker: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el entorno de diseño.
+- La privada vive donde no llega un worker ni el Architect: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el entorno de diseño.
 - `node hooks/ael-accept.mjs sign` firma el hash del contenido de `.ael/` y escribe `accept.json` y `accept.json.sig`. El recibo se commitea con el cambio de spec.
 - Antes de dejar pasar cualquiera de los cuatro comandos, el hook verifica esa firma contra el `.ael/` que hay en disco. Si alguien editó el spec después de firmar, el hash no cierra y no pasa.
 - En CI, como el recibo está commiteado, `node hooks/ael-accept.mjs verify` es un paso obligatorio más, junto a `ael diff --fail-on-breaking`.
@@ -80,6 +85,12 @@ La aceptación no necesita ramas propias ni un merge que la publique: es un arte
 Lo único que no se puede saltear es el paso de CI. El hook es local y se puede esquivar escribiendo el comando de otra forma; la firma no, porque la valida una pública y el worker no tiene la privada.
 
 ### Poner un repo en marcha
+
+Tres pasos, una vez por repo:
+
+1. **Los archivos y las claves**, con `ael-setup` (abajo).
+2. **El chat de diseño**: la clave `chat de diseño` en el [perfil](skills/issue-worker/perfil.md) del repo, y en la app de Agent Notifications (Preferencias → Chat por proyecto) las claves de los workers y del Architect habilitadas para ese proyecto.
+3. **El Architect del proyecto**, si todavía no existe. Lo crea el Captain como un thread común de su tripulación, no como otro Captain, en una VPS de workers y con [`agents/architect.md`](agents/architect.md) como brief, y anota su código en su PROJECT.md. Si el proyecto ya tiene uno, el repo nuevo lo comparte.
 
 ```sh
 node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más
