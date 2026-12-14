@@ -206,8 +206,6 @@ jobs:
         with:
           node-version: 22
       - run: npm i -g @0xff-ai/ael@0.2.0
-      - name: La aceptación del spec cierra
-        run: node ${VERIFY}
       - name: Base de comparación
         id: base
         run: |
@@ -215,6 +213,8 @@ jobs:
           TARGET="$(git merge-base "\$REF" HEAD)" || exit 1
           echo "target=\$TARGET" >> "\$GITHUB_OUTPUT"
           if git cat-file -e "\$TARGET:.ael/kcl.mod" 2>/dev/null; then echo "adopts=false" >> "\$GITHUB_OUTPUT"; else echo "adopts=true" >> "\$GITHUB_OUTPUT"; fi
+      - name: La aceptación del spec cierra
+        run: node ${VERIFY} --base "\${{ steps.base.outputs.target }}"
       - name: El código respeta .ael/
         if: steps.base.outputs.adopts != 'true'
         run: ael check --yes --strict --base "\${{ steps.base.outputs.target }}"
@@ -231,7 +231,8 @@ jobs:
           # anterior ya verificó el recibo contra allowed_signers y contra este mismo .ael/.
           if [ "\$STATUS" -ne 1 ]; then exit "\$STATUS"; fi
           echo "" >> "\$GITHUB_STEP_SUMMARY"
-          echo "El cambio rompe el spec y la aceptación firmada lo cubre: no bloquea. Revisalo arriba y en \`git diff \$TARGET -- .ael/\`." >> "\$GITHUB_STEP_SUMMARY"
+          echo "El cambio rompe el spec y la aceptación firmada lo cubre: no bloquea. Revisalo arriba; el diff completo del diseño va abajo." >> "\$GITHUB_STEP_SUMMARY"
+          echo "" >> "\$GITHUB_STEP_SUMMARY"
           ael diff --base "\$TARGET" HEAD >> "\$GITHUB_STEP_SUMMARY"
       - name: Este PR adopta .ael/
         if: steps.base.outputs.adopts == 'true'
@@ -241,65 +242,9 @@ jobs:
 `;
 }
 
-// Vive en el repo para que el gate siga en pie aunque rstack no esté instalado en el runner.
+// Vive en el repo para que el gate siga en pie aunque rstack no esté instalado en el runner. El cuerpo
+// está en scripts/ael-verify.mjs; acá se le pone la marca y el encabezado.
 function verifySource() {
-  return `#!/usr/bin/env node
-// ${MARCA}: no lo edites a mano, se actualiza solo al correr el setup.
-// Lo que corre el CI antes de mirar el código: la aceptación firmada tiene que cerrar con este \`.ael/\`.
-import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {existsSync, readdirSync, readFileSync} from 'node:fs';
-import {join, relative} from 'node:path';
-
-const NAMESPACE = 'rstack-ael';
-const RECEIPT = '.rstack/ael/accept.json';
-const SIGNATURE = '.rstack/ael/accept.json.sig';
-const ALLOWED = '.rstack/ael/allowed_signers';
-const SKIP = new Set(['.gen']);
-const sha256 = data => createHash('sha256').update(data).digest('hex');
-
-function walk(dir, base = dir, out = []) {
-  for (const entry of readdirSync(dir, {withFileTypes: true})) {
-    if (SKIP.has(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, base, out);
-    else if (entry.isFile()) out.push(relative(base, full).split('\\\\').join('/'));
-  }
-  return out.sort();
-}
-
-export function treeHash(root = '.') {
-  const dir = join(root, '.ael');
-  if (!existsSync(dir)) return null;
-  const lines = walk(dir).map(path => \`\${path}\\0\${sha256(readFileSync(join(dir, path)))}\`);
-  return lines.length ? sha256(lines.join('\\n')) : null;
-}
-
-export function verify(root = '.') {
-  const current = treeHash(root);
-  if (!current) return {ok: false, reason: 'No hay .ael/ para verificar.'};
-  if (!existsSync(join(root, RECEIPT)) || !existsSync(join(root, SIGNATURE))) return {ok: false, reason: 'No hay aceptación firmada.'};
-  const receipt = JSON.parse(readFileSync(join(root, RECEIPT), 'utf8'));
-  if (receipt.tree !== current) return {ok: false, reason: 'El .ael/ cambió después de la firma.'};
-  if (!existsSync(join(root, ALLOWED))) return {ok: false, reason: 'Falta ' + ALLOWED + '.'};
-  try {
-    execFileSync('ssh-keygen', ['-Y', 'verify', '-f', join(root, ALLOWED), '-I', receipt.principal, '-n', NAMESPACE, '-s', join(root, SIGNATURE)], {
-      input: readFileSync(join(root, RECEIPT)),
-      stdio: ['pipe', 'ignore', 'ignore'],
-    });
-  } catch {
-    return {ok: false, reason: 'La firma no cierra con ninguna clave de ' + ALLOWED + ', o el recibo se editó a mano.'};
-  }
-  return {ok: true, principal: receipt.principal};
-}
-
-if (process.argv[1] && process.argv[1].endsWith('verify.mjs')) {
-  const result = verify();
-  if (!result.ok) {
-    console.error('La aceptación del spec no cierra: ' + result.reason + ' La firma la hace el rol de diseño desde su máquina (rstack: node hooks/ael-accept.mjs sign) y se commitea con el cambio.');
-    process.exit(1);
-  }
-  console.log('Aceptación firmada por ' + result.principal + '.');
-}
-`;
+  const body = readFileSync(new URL('./ael-verify.mjs', import.meta.url), 'utf8').split('\n').slice(1).join('\n');
+  return `#!/usr/bin/env node\n// ${MARCA}: no lo edites a mano, se actualiza solo al correr el setup.\n${body}`;
 }
