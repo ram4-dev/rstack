@@ -51,3 +51,4 @@ Una VPS sin `claude` no actualiza el plugin y no falla por eso; el resto del ár
 - No pushear a `main`: el ruleset lo rechaza. Si un agente intenta hacerlo, el camino es una rama y un PR.
 - No editar `vps/rulesync.jsonc` de una máquina: se baja del canal en cada corrida. Para congelar una máquina puntual, `RSTACK_CHANNEL=v1.4.0` en su cron.
 - No taggear a mano ni mover `vps-live` con un push suelto: lo hace el workflow, con `--force-with-lease`.
+- No mergear un PR que toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh`, `.github/workflows/`), ni la release que lo publica: esos los mergea el dueño. Dejá el PR abierto con el CI en verde y explicá en dos líneas qué cambia el control.
