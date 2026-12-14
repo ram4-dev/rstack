@@ -99,7 +99,9 @@ vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- \
 vault-env run --names CAPY_API_KEY,AN_OWNER_KEY -- node scripts/architect-setup.mjs … --check   # audita sin escribir
 ```
 
-Crea la clave `architect-<proyecto>` en Agent Notifications y la escribe en la VPS sin mostrarla, la habilita en el chat del proyecto, abre el hilo de registro `rstack/architect#1` y crea el thread en la tripulación con el brief de [`agents/architect.md`](agents/architect.md). Si el thread está archivado, lo reactiva; con `--thread <id>` adopta uno que ya existe. Correrlo dos veces no crea dos Architects. Dónde guarda cada cosa está en [`diseno.md`](skills/issue-worker/diseno.md#el-architect-del-proyecto).
+Crea la clave `architect-<proyecto>` en Agent Notifications y la escribe en la VPS sin mostrarla, la habilita en el chat del proyecto, abre el hilo de registro `rstack/architect#1` y crea el thread en la tripulación con el brief de [`agents/architect.md`](agents/architect.md). Si el thread está archivado, lo reactiva; con `--thread <id>` adopta uno que ya existe. Correrlo dos veces no crea dos Architects.
+
+Si el perfil del repo (`docs/issue-workflow.md` › `## Perfil rstack`) no declara `chat de diseño`, lo agrega. Las claves salen de `CAPY_API_KEY` y `AN_OWNER_KEY`, o del vault si está `vault-env` a mano: por eso lo puede correr un agente solo, sin que nadie le pase un secreto. Dónde guarda cada cosa está en [`diseno.md`](skills/issue-worker/diseno.md#el-architect-del-proyecto).
 
 ```sh
 node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más

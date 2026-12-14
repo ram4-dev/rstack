@@ -33,3 +33,32 @@ Reglas: solo auditás. Nunca editás \`.ael/\` ni código, nunca firmás, no pus
 
 Ahora: leé los dos archivos, el registro y el \`.ael/\` de la rama principal de cada repo, y confirmale al Captain en una línea que estás listo.`;
 }
+
+// La fila del perfil que necesita el diseño AEL. Devuelve el markdown con la fila puesta (o corregida)
+// y si hubo cambio. Respeta el ancho de columnas de la tabla para que el formateo del repo no la mueva.
+export const PROFILE_KEY = 'chat de diseño';
+
+export function withProfileRow(markdown, project) {
+  const lines = markdown.split('\n');
+  const start = lines.findIndex(line => /^##\s+Perfil rstack/i.test(line));
+  if (start < 0) return {markdown, changed: false, reason: 'no hay sección ## Perfil rstack'};
+  const tableStart = lines.findIndex((line, index) => index > start && line.trim().startsWith('|'));
+  if (tableStart < 0) return {markdown, changed: false, reason: 'la sección no tiene tabla'};
+  let tableEnd = tableStart;
+  while (tableEnd + 1 < lines.length && lines[tableEnd + 1].trim().startsWith('|')) tableEnd++;
+  const widths = lines[tableStart + 1].split('|').slice(1, -1).map(cell => cell.trim().length);
+  const rows = lines.slice(tableStart, tableEnd + 1);
+  const row = cells => '| ' + cells.map((cell, index) => {
+    const width = widths[index] ?? cell.length + 2;
+    return cell.length > width ? cell : cell + ' '.repeat(width - cell.length);
+  }).join(' | ') + ' |';
+  const value = '`' + project + '` en Agent Notifications. El hilo de diseño de cada issue y el registro del Architect (`rstack/architect#1`).';
+  const existing = rows.findIndex(line => line.split('|')[1]?.trim() === PROFILE_KEY);
+  if (existing >= 0) {
+    if (rows[existing].split('|')[2]?.trim() === value) return {markdown, changed: false};
+    rows[existing] = row([PROFILE_KEY, value]);
+    return {markdown: [...lines.slice(0, tableStart), ...rows, ...lines.slice(tableEnd + 1)].join('\n'), changed: true};
+  }
+  rows.push(row([PROFILE_KEY, value]));
+  return {markdown: [...lines.slice(0, tableStart), ...rows, ...lines.slice(tableEnd + 1)].join('\n'), changed: true};
+}
