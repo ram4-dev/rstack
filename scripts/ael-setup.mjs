@@ -183,7 +183,7 @@ if (problems.length) {
 console.log(
   audit
     ? '\nTodo en orden.'
-    : `\nRepo listo. Cada cambio de \`.ael/\` lo firma el Captain o el dueño desde su máquina (rstack: \`node hooks/ael-accept.mjs sign\`), y el recibo se commitea con el cambio: ver skills/issue-worker/diseno.md.`,
+    : `\nRepo listo. Cada cambio de \`.ael/\` lo firma el Captain o el dueño desde su máquina (rstack: \`node hooks/ael-accept.mjs sign --base origin/main\`), y el recibo se commitea con el cambio: ver skills/issue-worker/diseno.md.`,
 );
 
 function workflow() {
@@ -214,7 +214,16 @@ jobs:
           echo "target=\$TARGET" >> "\$GITHUB_OUTPUT"
           if git cat-file -e "\$TARGET:.ael/kcl.mod" 2>/dev/null; then echo "adopts=false" >> "\$GITHUB_OUTPUT"; else echo "adopts=true" >> "\$GITHUB_OUTPUT"; fi
       - name: La aceptación del spec cierra
-        run: node ${VERIFY} --base "\${{ steps.base.outputs.target }}"
+        run: |
+          # El verificador sale de la base, no del PR: un PR no puede editar el que lo juzga.
+          TARGET="\${{ steps.base.outputs.target }}"
+          if git cat-file -e "\$TARGET:${VERIFY}" 2>/dev/null; then
+            CHECKS="\$(mktemp -d)"
+            git show "\$TARGET:${VERIFY}" > "\$CHECKS/verify.mjs"
+            node "\$CHECKS/verify.mjs" --base "\$TARGET"
+          else
+            node ${VERIFY} --base "\$TARGET"
+          fi
       - name: El código respeta .ael/
         if: steps.base.outputs.adopts != 'true'
         run: ael check --yes --strict --base "\${{ steps.base.outputs.target }}"

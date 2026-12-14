@@ -49,10 +49,10 @@ El Architect no escribe spec ni código, y no firma. Corre donde no hay claves d
    git worktree add --detach /tmp/ael-<N> origin/<base> && cd /tmp/ael-<N>
    git apply <propuesta-vN.patch>
    node $P/hooks/ael-accept.mjs tree                     # el hash publicado en vN
-   node $P/hooks/ael-accept.mjs sign --key <clave del Captain> --principal captain-<proyecto>
+   node $P/hooks/ael-accept.mjs sign --key <clave del Captain> --principal captain-<proyecto> --base origin/<base>
    ```
 
-   Que el recibo viaje por un mensaje no lo debilita: la firma se verifica contra `allowed_signers`, y no cierra si el `.ael/` cambia un byte.
+   Que el recibo viaje por un mensaje no lo debilita: la firma se verifica contra `allowed_signers`, y no cierra si el `.ael/` cambia un byte. Con `--base` el recibo queda atado a la transición: dice de qué `.ael/` partía la base, así no sirve para volver a un estado viejo desde otro punto de partida. Si la base se movió y cambió `.ael/` en el medio, el worker rebasa sobre la nueva base y el Captain vuelve a firmar.
 6. **Aceptación.** El worker escribe los dos archivos en `.rstack/ael/` y corre `node $P/hooks/ael-accept.mjs verify`. Si pasa, acepta y commitea `.ael/` con el recibo (`ael check --yes`, `git -c ael.architect=true commit`) y recién ahí implementa.
 
 ## Durante la implementación

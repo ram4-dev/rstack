@@ -78,9 +78,9 @@ Aceptar un cambio de spec no es una edición más: es el acto que borra la regla
 
 - `.rstack/ael/allowed_signers` tiene las claves públicas del rol de diseño, y viaja en el repo.
 - La privada vive donde no llega un worker ni el Architect: `~/.ssh/ael_design`, o la ruta en `RSTACK_DESIGN_KEY` para el entorno de diseño.
-- `node hooks/ael-accept.mjs sign` firma el hash del contenido de `.ael/` y escribe `accept.json` y `accept.json.sig`. El recibo se commitea con el cambio de spec.
+- `node hooks/ael-accept.mjs sign --base origin/main` firma el hash del contenido de `.ael/` y escribe `accept.json` y `accept.json.sig`. El recibo se commitea con el cambio de spec. Guarda también de qué `.ael/` partía la base: así el recibo vale para ese cambio y no sirve para reinstalar un estado viejo con otro punto de partida.
 - Antes de dejar pasar cualquiera de los cuatro comandos, el hook verifica esa firma contra el `.ael/` que hay en disco. Si alguien editó el spec después de firmar, el hash no cierra y no pasa.
-- En CI, como el recibo está commiteado, `node .rstack/ael/verify.mjs --base <merge base>` es un paso obligatorio más. Verifica contra el `allowed_signers` de **la base**, no contra el del PR: agregarse una clave en el mismo PR no alcanza para firmar, y si la lista cambia el spec tiene que cambiar con una firma que la base ya confiaba.
+- En CI, como el recibo está commiteado, el verificador de **la base** (`git show <merge base>:.rstack/ael/verify.mjs`) corre como paso obligatorio con `--base <merge base>`: un PR no puede editar el verificador que lo juzga. Verifica contra el `allowed_signers` de la base, no contra el del PR: agregarse una clave en el mismo PR no alcanza para firmar, y si la lista cambia el spec tiene que cambiar con una firma que la base ya confiaba. Si el `.ael/` cambió respecto de la base, el recibo tiene que haber sido firmado partiendo de ese mismo `.ael/`.
 - El diff del PR se corre con `ael diff --fail-on-breaking`. Si marca un cambio que rompe el spec, no bloquea cuando la aceptación firmada lo cubre: queda en el resumen para que lo revise el dueño.
 
 La aceptación no necesita ramas propias ni un merge que la publique: es un artefacto firmado que viaja con el cambio, y la identidad de quien acepta está en la clave, no en una etiqueta.

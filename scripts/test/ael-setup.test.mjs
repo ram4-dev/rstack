@@ -71,7 +71,10 @@ test('leaves a repo ready and is idempotent', () => {
   assert.match(workflow, /cat-file -e "\$TARGET:\.ael\/kcl\.mod"/);
   assert.match(workflow, /Este PR adopta \.ael\//);
   // Un cambio breaking aprobado no puede trabar el CI: la firma ya se verificó antes y el diff solo queda registrado.
-  assert.ok(workflow.indexOf('node .rstack/ael/verify.mjs') < workflow.indexOf('--fail-on-breaking'));
+  assert.ok(workflow.indexOf('verify.mjs') < workflow.indexOf('--fail-on-breaking'));
+  // El verificador se corre desde la base cuando la base lo tiene.
+  assert.match(workflow, /git show "\$TARGET:\.rstack\/ael\/verify\.mjs" > "\$CHECKS\/verify\.mjs"/);
+  assert.match(workflow, /node "\$CHECKS\/verify\.mjs" --base "\$TARGET"/);
   assert.match(workflow, /if \[ "\$STATUS" -eq 0 \]; then exit 0; fi/);
   assert.match(workflow, /if \[ "\$STATUS" -ne 1 \]; then exit "\$STATUS"; fi/);
   assert.match(workflow, /la aceptación firmada lo cubre/);
