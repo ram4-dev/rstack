@@ -20,7 +20,7 @@ import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {REGISTRY, agentName, brief, findArchitect, requestId, title, withProfileRow} from './architect.mjs';
+import {REGISTRY, agentName, brief, findArchitect, requestId, title, withProfileRow, workerAgents} from './architect.mjs';
 
 const {values} = parseArgs({
   options: {
@@ -31,6 +31,7 @@ const {values} = parseArgs({
     repo: {type: 'string', multiple: true},
     thread: {type: 'string'},
     'owner-key': {type: 'string'},
+    agent: {type: 'string', multiple: true},
     model: {type: 'string', default: 'anthropic/claude-opus-5-5'},
     reasoning: {type: 'string', default: 'high'},
     ref: {type: 'string', default: 'vps-live'},
@@ -186,12 +187,25 @@ async function anKey() {
   did(`clave ${agent} ${existing ? 'rotada' : 'creada'} y escrita en ${values.ssh}:${file}`);
 }
 
+// El chat es de todos los que participan del issue: el Architect y las identidades de los workers,
+// que son las que publican la propuesta. Habilitar solo al Architect deja al worker sin poder postear.
 async function anMembership() {
   const members = (await an('GET', '/members')).members;
-  if (members.some(m => m.project === project && m.agent === agent)) return ok(`${agent} participa en el chat de ${project}`);
-  if (check) return missing(`${agent} no está habilitado en el chat de ${project}.`);
-  await an('POST', '/members', {project, agent});
-  did(`${agent} habilitado en el chat de ${project}`);
+  const keys = (await an('GET', '/keys')).keys.map(k => k.name);
+  const wanted = [agent, ...workerAgents(keys, values.agent)];
+  for (const name of wanted) {
+    if (members.some(m => m.project === project && m.agent === name)) {
+      ok(`${name} participa en el chat de ${project}`);
+      continue;
+    }
+    if (check) {
+      missing(`${name} no está habilitado en el chat de ${project}.`);
+      continue;
+    }
+    await an('POST', '/members', {project, agent: name});
+    did(`${name} habilitado en el chat de ${project}`);
+  }
+  for (const name of values.agent ?? []) if (!keys.includes(name)) missing(`${name} no tiene clave en Agent Notifications: creala antes de habilitarla en el chat.`);
 }
 
 async function anRegistry() {
