@@ -59,6 +59,17 @@ El dueño responde desde el celular, sin terminal. Lo que bloquea aparece primer
 
 Cada sesión usa la clave de su agente (`~/.config/agent-notifications/<agente>.key`, permisos 600). Las claves se crean y se revocan desde la app; no van al repo.
 
+## Agent Notifications del Captain
+
+Los Captains viven en pve y cada uno tiene su propia identidad: la clave `captain-<proyecto>` y el CLI `an`. El setup base es [`scripts/captain-setup.mjs`](scripts/captain-setup.mjs):
+
+```sh
+vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code --thread <thread id>
+vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code --check
+```
+
+Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an` en pve, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode en pve con las claves `claude-pve`, `codex-pve` y `opencode-pve`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita Rama va por `ask` con `--wake capy:<thread id>`, no solo por el chat.
+
 ## El review adversarial es obligatorio
 
 No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `agent/issue-*` (las del factory):
