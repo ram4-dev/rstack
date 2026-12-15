@@ -68,7 +68,7 @@ vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r
 vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code --check
 ```
 
-Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an` en pve, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode en pve con las claves `claude-pve`, `codex-pve` y `opencode-pve`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita Rama va por `ask` con `--wake capy:<thread id>`, no solo por el chat.
+Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an` en pve, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode en pve con las claves `claude-pve`, `codex-pve` y `opencode-pve`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita Rama va por `ask` con `--context` y `--wake capy:<thread id>` (y al menos dos `--option` si es una decisión), no solo por el chat.
 
 ## El review adversarial es obligatorio
 

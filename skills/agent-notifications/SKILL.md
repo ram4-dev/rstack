@@ -17,7 +17,7 @@ En pve los Captains tienen su propia identidad, `captain-<proyecto>`, con el CLI
 
 ## Preguntar al dueño
 
-Cuando una decisión, un permiso, un secreto o una aprobación necesita a Rama, usá `ask` con `--wake capy:<threadId>` (el thread del agente) y seguí con lo demás; no lo dejes solo en el chat. `an answers` trae las respuestas nuevas en cada wake.
+Cuando una decisión, un permiso, un secreto o una aprobación necesita a Rama, usá `ask` con `--context` (qué pasa, qué probaste y qué necesitás) y `--wake capy:<threadId>` (el thread del agente), y seguí con lo demás; no lo dejes solo en el chat. Si es una decisión (`--kind decision`), pasá al menos dos `--option`; el gateway rechaza un `ask` sin contexto o una decisión con menos de dos opciones. `an answers` trae las respuestas nuevas en cada wake.
 
 ## Antes de publicar
 

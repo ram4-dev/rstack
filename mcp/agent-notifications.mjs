@@ -6,7 +6,11 @@ var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __commonJS = (cb, mod) => function __require() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
 };
 var __export = (target, all) => {
   for (var name in all)
@@ -97,7 +101,7 @@ var require_code = __commonJS({
     }
     exports._ = _;
     var plus = new _Code("+");
-    function str(strs, ...args) {
+    function str2(strs, ...args) {
       const expr = [safeStringify(strs[0])];
       let i = 0;
       while (i < args.length) {
@@ -108,7 +112,7 @@ var require_code = __commonJS({
       optimize(expr);
       return new _Code(expr);
     }
-    exports.str = str;
+    exports.str = str2;
     function addCodeArg(code, arg) {
       if (arg instanceof _Code)
         code.push(...arg._items);
@@ -151,7 +155,7 @@ var require_code = __commonJS({
       return;
     }
     function strConcat(c1, c2) {
-      return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str`${c1}${c2}`;
+      return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str2`${c1}${c2}`;
     }
     exports.strConcat = strConcat;
     function interpolate(x) {
@@ -1113,22 +1117,22 @@ var require_util = __commonJS({
       return (0, codegen_1._)`${topSchemaRef}${schemaPath}${(0, codegen_1.getProperty)(keyword)}`;
     }
     exports.schemaRefOrVal = schemaRefOrVal;
-    function unescapeFragment(str) {
-      return unescapeJsonPointer(decodeURIComponent(str));
+    function unescapeFragment(str2) {
+      return unescapeJsonPointer(decodeURIComponent(str2));
     }
     exports.unescapeFragment = unescapeFragment;
-    function escapeFragment(str) {
-      return encodeURIComponent(escapeJsonPointer(str));
+    function escapeFragment(str2) {
+      return encodeURIComponent(escapeJsonPointer(str2));
     }
     exports.escapeFragment = escapeFragment;
-    function escapeJsonPointer(str) {
-      if (typeof str == "number")
-        return `${str}`;
-      return str.replace(/~/g, "~0").replace(/\//g, "~1");
+    function escapeJsonPointer(str2) {
+      if (typeof str2 == "number")
+        return `${str2}`;
+      return str2.replace(/~/g, "~0").replace(/\//g, "~1");
     }
     exports.escapeJsonPointer = escapeJsonPointer;
-    function unescapeJsonPointer(str) {
-      return str.replace(/~1/g, "/").replace(/~0/g, "~");
+    function unescapeJsonPointer(str2) {
+      return str2.replace(/~1/g, "/").replace(/~0/g, "~");
     }
     exports.unescapeJsonPointer = unescapeJsonPointer;
     function eachItem(xs, f) {
@@ -2153,8 +2157,8 @@ var require_json_schema_traverse = __commonJS({
         post(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
       }
     }
-    function escapeJsonPtr(str) {
-      return str.replace(/~/g, "~0").replace(/\//g, "~1");
+    function escapeJsonPtr(str2) {
+      return str2.replace(/~/g, "~0").replace(/\//g, "~1");
     }
   }
 });
@@ -3251,10 +3255,10 @@ var require_utils = __commonJS({
         isIPV6: true
       };
     }
-    function findToken(str, token) {
+    function findToken(str2, token) {
       let ind = 0;
-      for (let i = 0; i < str.length; i++) {
-        if (str[i] === token) ind++;
+      for (let i = 0; i < str2.length; i++) {
+        if (str2[i] === token) ind++;
       }
       return ind;
     }
@@ -4324,7 +4328,7 @@ var require_core = __commonJS({
     var util_1 = require_util();
     var $dataRefSchema = require_data();
     var uri_1 = require_uri();
-    var defaultRegExp = (str, flags) => new RegExp(str, flags);
+    var defaultRegExp = (str2, flags) => new RegExp(str2, flags);
     defaultRegExp.code = "new RegExp";
     var META_IGNORE_OPTIONS = ["removeAdditional", "useDefaults", "coerceTypes"];
     var EXT_SCOPE_NAMES = /* @__PURE__ */ new Set([
@@ -5119,16 +5123,16 @@ var require_ucs2length = __commonJS({
   "node_modules/.pnpm/ajv@8.20.0/node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    function ucs2length(str) {
-      const len = str.length;
+    function ucs2length(str2) {
+      const len = str2.length;
       let length = 0;
       let pos = 0;
       let value;
       while (pos < len) {
         length++;
-        value = str.charCodeAt(pos++);
+        value = str2.charCodeAt(pos++);
         if (value >= 55296 && value <= 56319 && pos < len) {
-          value = str.charCodeAt(pos);
+          value = str2.charCodeAt(pos);
           if ((value & 64512) === 56320)
             pos++;
         }
@@ -6623,7 +6627,7 @@ var require_discriminator = __commonJS({
       error: error62,
       code(cxt) {
         const { gen, data, schema, parentSchema, it } = cxt;
-        const { oneOf } = parentSchema;
+        const { oneOf: oneOf2 } = parentSchema;
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
@@ -6632,7 +6636,7 @@ var require_discriminator = __commonJS({
           throw new Error("discriminator: requires propertyName");
         if (schema.mapping)
           throw new Error("discriminator: mapping is not supported");
-        if (!oneOf)
+        if (!oneOf2)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
         const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
@@ -6660,8 +6664,8 @@ var require_discriminator = __commonJS({
           const oneOfMapping = {};
           const topRequired = hasRequired(parentSchema);
           let tagRequired = true;
-          for (let i = 0; i < oneOf.length; i++) {
-            let sch = oneOf[i];
+          for (let i = 0; i < oneOf2.length; i++) {
+            let sch = oneOf2[i];
             if ((sch === null || sch === void 0 ? void 0 : sch.$ref) && !(0, util_1.schemaHasRulesButRef)(sch, it.self.RULES)) {
               const ref = sch.$ref;
               sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
@@ -7011,8 +7015,8 @@ var require_formats = __commonJS({
     }
     var DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
     var DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    function date5(str) {
-      const matches = DATE.exec(str);
+    function date5(str2) {
+      const matches = DATE.exec(str2);
       if (!matches)
         return false;
       const year = +matches[1];
@@ -7031,8 +7035,8 @@ var require_formats = __commonJS({
     }
     var TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
     function getTime(strictTimeZone) {
-      return function time3(str) {
-        const matches = TIME.exec(str);
+      return function time3(str2) {
+        const matches = TIME.exec(str2);
         if (!matches)
           return false;
         const hr = +matches[1];
@@ -7078,8 +7082,8 @@ var require_formats = __commonJS({
     var DATE_TIME_SEPARATOR = /t|\s/i;
     function getDateTime(strictTimeZone) {
       const time3 = getTime(strictTimeZone);
-      return function date_time(str) {
-        const dateTime = str.split(DATE_TIME_SEPARATOR);
+      return function date_time(str2) {
+        const dateTime = str2.split(DATE_TIME_SEPARATOR);
         return dateTime.length === 2 && date5(dateTime[0]) && time3(dateTime[1]);
       };
     }
@@ -7104,13 +7108,13 @@ var require_formats = __commonJS({
     }
     var NOT_URI_FRAGMENT = /\/|:/;
     var URI = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-    function uri(str) {
-      return NOT_URI_FRAGMENT.test(str) && URI.test(str);
+    function uri(str2) {
+      return NOT_URI_FRAGMENT.test(str2) && URI.test(str2);
     }
     var BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
-    function byte(str) {
+    function byte(str2) {
       BYTE.lastIndex = 0;
-      return BYTE.test(str);
+      return BYTE.test(str2);
     }
     var MIN_INT32 = -(2 ** 31);
     var MAX_INT32 = 2 ** 31 - 1;
@@ -7124,11 +7128,11 @@ var require_formats = __commonJS({
       return true;
     }
     var Z_ANCHOR = /[^\\]\\Z/;
-    function regex(str) {
-      if (Z_ANCHOR.test(str))
+    function regex(str2) {
+      if (Z_ANCHOR.test(str2))
         return false;
       try {
-        new RegExp(str);
+        new RegExp(str2);
         return true;
       } catch (e) {
         return false;
@@ -7225,8 +7229,8 @@ var require_dist = __commonJS({
         return ajv;
       }
       const [formats, exportName] = opts.mode === "fast" ? [formats_1.fastFormats, fastName] : [formats_1.fullFormats, fullName];
-      const list = opts.formats || formats_1.formatNames;
-      addFormats(ajv, list, formats, exportName);
+      const list2 = opts.formats || formats_1.formatNames;
+      addFormats(ajv, list2, formats, exportName);
       if (opts.keywords)
         (0, limit_1.default)(ajv);
       return ajv;
@@ -7238,11 +7242,11 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs, exportName) {
+    function addFormats(ajv, list2, fs, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
-      for (const f of list)
+      for (const f of list2)
         ajv.addFormat(f, fs[f]);
     }
     module.exports = exports = formatsPlugin;
@@ -10978,7 +10982,6 @@ ZodNaN.create = (params) => {
     ...processCreateParams(params)
   });
 };
-var BRAND = Symbol("zod_brand");
 var ZodBranded = class extends ZodType {
   _parse(input2) {
     const { ctx } = this._processInputParams(input2);
@@ -11719,14 +11722,14 @@ function promiseAllObject(promisesObj) {
 }
 function randomString(length = 10) {
   const chars = "abcdefghijklmnopqrstuvwxyz";
-  let str = "";
+  let str2 = "";
   for (let i = 0; i < length; i++) {
-    str += chars[Math.floor(Math.random() * chars.length)];
+    str2 += chars[Math.floor(Math.random() * chars.length)];
   }
-  return str;
+  return str2;
 }
-function esc(str) {
-  return JSON.stringify(str);
+function esc(str2) {
+  return JSON.stringify(str2);
 }
 function slugify(input2) {
   return input2.toLowerCase().trim().replace(/[^\w\s-]/g, "").replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -11840,8 +11843,8 @@ var primitiveTypes = /* @__PURE__ */ new Set([
   "symbol",
   "undefined"
 ]);
-function escapeRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(str2) {
+  return str2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -12107,13 +12110,13 @@ function getSizableOrigin(input2) {
   return "unknown";
 }
 var highSurrogate = /[\uD800-\uDBFF]/;
-function codePointLength(str) {
-  const units = str.length;
-  if (!highSurrogate.test(str))
+function codePointLength(str2) {
+  const units = str2.length;
+  if (!highSurrogate.test(str2))
     return units;
   let count = units;
   for (let i = 0; i < units - 1; i++) {
-    if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
+    if ((str2.charCodeAt(i) & 64512) === 55296 && (str2.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
     }
@@ -12709,7 +12712,7 @@ var _safeParseAsync = (_Err) => async (schema, value, _ctx) => {
 var safeParseAsync = /* @__PURE__ */ _safeParseAsync($ZodRealError);
 var COMPILE_INVALID = /* @__PURE__ */ Symbol.for("zod.compile.invalid");
 var COMPILE_FALLBACK = /* @__PURE__ */ Symbol.for("zod.compile.fallback");
-var validate = (schema, value, _ctx) => {
+var validate = ((schema, value, _ctx) => {
   const validator = schema._zod.bag.validator;
   if (validator !== void 0) {
     if (validator(value) !== COMPILE_INVALID)
@@ -12718,7 +12721,7 @@ var validate = (schema, value, _ctx) => {
       return false;
   }
   return validateFallback(schema, value, _ctx);
-};
+});
 function validateFallback(schema, value, _ctx) {
   const ctx = _ctx ? { ..._ctx, async: false, abortEarly: true } : { async: false, abortEarly: true };
   const fallbackRun = schema._zod.bag.fallbackRun;
@@ -23827,8 +23830,8 @@ function registry() {
 var globalRegistry = globalThis.__zod_globalRegistry;
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/compile.js
-var INVALID2 = Symbol.for("zod.compile.invalid");
-var FALLBACK_FLAG = Symbol.for("zod.compile.fallback");
+var INVALID2 = /* @__PURE__ */ Symbol.for("zod.compile.invalid");
+var FALLBACK_FLAG = /* @__PURE__ */ Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
   constructor(message = "z.compile does not support async refinements, transforms, or checks") {
     super(message);
@@ -26444,7 +26447,7 @@ function _stringbool(Classes, _params) {
     type: "pipe",
     in: stringSchema,
     out: booleanSchema,
-    transform: (input2, payload) => {
+    transform: ((input2, payload) => {
       let data = input2;
       if (params.case !== "sensitive")
         data = data.toLowerCase();
@@ -26463,14 +26466,14 @@ function _stringbool(Classes, _params) {
         });
         return {};
       }
-    },
-    reverseTransform: (input2, _payload) => {
+    }),
+    reverseTransform: ((input2, _payload) => {
       if (input2 === true) {
         return truthyArray[0] || "true";
       } else {
         return falsyArray[0] || "false";
       }
-    },
+    }),
     error: params.error
   });
   codec2._zod.bag.truthy = truthyArray;
@@ -27089,8 +27092,8 @@ var contributors = {
 function aggregateChecks(schema) {
   const agg = {};
   const def = schema._zod.def;
-  const list = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
-  for (const ch of list)
+  const list2 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
+  for (const ch of list2)
     contributors[ch._zod.def.check]?.(agg, ch._zod.def);
   const bag = schema._zod.bag;
   if (bag.minimum !== void 0)
@@ -27616,7 +27619,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-var UNREPRESENTABLE_DEFAULT = Symbol();
+var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol();
 function serializeDefaultValue(value, schema, ctx, json2, params) {
   let unrepresentable = false;
   const serialized = JSON.stringify(value, (_, val) => {
@@ -27921,7 +27924,7 @@ function object(shape, params) {
 }
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/visit.js
-var RESOLVING = Symbol("z.visit/resolving");
+var RESOLVING = /* @__PURE__ */ Symbol("z.visit/resolving");
 function visit(schema, fnOrHandlers) {
   const fn = typeof fnOrHandlers === "function" ? fnOrHandlers : (node2, rewritten) => {
     const h = fnOrHandlers[node2._zod.def.type];
@@ -32627,7 +32630,7 @@ function isTerminal(status) {
 }
 
 // node_modules/.pnpm/zod-to-json-schema@3.25.2_zod@4.6.7/node_modules/zod-to-json-schema/dist/esm/Options.js
-var ignoreOverride = Symbol("Let zodToJsonSchema decide on which parser to use");
+var ignoreOverride = /* @__PURE__ */ Symbol("Let zodToJsonSchema decide on which parser to use");
 var defaultOptions = {
   name: void 0,
   $refStrategy: "root",
@@ -35617,7 +35620,7 @@ var Server = class extends Protocol {
 };
 
 // node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7/node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
-var COMPLETABLE_SYMBOL = Symbol.for("mcp.completable");
+var COMPLETABLE_SYMBOL = /* @__PURE__ */ Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
 }
@@ -36653,12 +36656,158 @@ var StdioServerTransport = class {
 
 // packages/core/dist/visual.js
 var VISUAL_LIMITS = { max: 2, html: 5e3, title: 120 };
+var VisualError = class extends Error {
+};
+var EXTERNAL = /(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i;
+function visualProblem(html) {
+  if (EXTERNAL.test(html))
+    return "no puede cargar nada de afuera: sin <script src>, sin CDN, sin fuentes ni im\xE1genes externas";
+  if (/<iframe|<object|<embed/i.test(html))
+    return "no puede incluir <iframe>, <object> ni <embed>";
+  if (/<\/?(?:html|head|body)\b/i.test(html))
+    return "va solo el fragmento: sin <html>, <head> ni <body>";
+  if (/position\s*:\s*fixed/i.test(html))
+    return "no uses position: fixed; el alto lo define el contenido";
+  return void 0;
+}
+function parseVisuals(value) {
+  if (value === void 0 || value === null || value === "")
+    return [];
+  if (!Array.isArray(value))
+    throw new VisualError("visuals must be a list");
+  if (value.length > VISUAL_LIMITS.max)
+    throw new VisualError(`visuals has more than ${VISUAL_LIMITS.max} items`);
+  return value.map((item, i) => {
+    if (!item || typeof item !== "object")
+      throw new VisualError(`visuals[${i}] must be an object with html`);
+    const { html, title } = item;
+    if (typeof html !== "string" || !html.trim())
+      throw new VisualError(`visuals[${i}].html is required`);
+    if (html.length > VISUAL_LIMITS.html)
+      throw new VisualError(`visuals[${i}].html is longer than ${VISUAL_LIMITS.html} characters`);
+    const problem = visualProblem(html);
+    if (problem)
+      throw new VisualError(`visuals[${i}].html ${problem}`);
+    if (title !== void 0 && title !== null && title !== "") {
+      if (typeof title !== "string")
+        throw new VisualError(`visuals[${i}].title must be a string`);
+      if (title.length > VISUAL_LIMITS.title)
+        throw new VisualError(`visuals[${i}].title is longer than ${VISUAL_LIMITS.title} characters`);
+      return { title: title.trim(), html: html.trim() };
+    }
+    return { html: html.trim() };
+  });
+}
 
 // packages/core/dist/ask.js
 var KINDS = ["question", "decision", "action"];
 var PRIORITIES = ["p0", "p1", "p2", "p3"];
+var LABEL_SAFE = /^[^\u0000-\u001f\u007f]*$/;
 var ValidationError = class extends Error {
 };
+function str(value, field, max, required2) {
+  if (value === void 0 || value === null || value === "") {
+    if (required2)
+      throw new ValidationError(`${field} is required`);
+    return void 0;
+  }
+  if (typeof value !== "string")
+    throw new ValidationError(`${field} must be a string`);
+  const trimmed = value.trim();
+  if (required2 && !trimmed)
+    throw new ValidationError(`${field} is required`);
+  if (trimmed.length > max)
+    throw new ValidationError(`${field} is longer than ${max} characters`);
+  return trimmed;
+}
+function labelValue(value, field) {
+  if (value === void 0)
+    return void 0;
+  if (!LABEL_SAFE.test(value) || new TextEncoder().encode(value).length > 200)
+    throw new ValidationError(`${field} must be one line under 200 bytes`);
+  return value;
+}
+function oneOf(value, field, allowed, fallback) {
+  if (value === void 0 || value === null || value === "")
+    return fallback;
+  if (typeof value !== "string" || !allowed.includes(value))
+    throw new ValidationError(`${field} must be one of ${allowed.join(", ")}`);
+  return value;
+}
+function list(value, field, maxItems, maxLength) {
+  if (value === void 0 || value === null)
+    return [];
+  if (!Array.isArray(value))
+    throw new ValidationError(`${field} must be a list of strings`);
+  if (value.length > maxItems)
+    throw new ValidationError(`${field} has more than ${maxItems} items`);
+  return value.map((item, i) => str(item, `${field}[${i}]`, maxLength, true));
+}
+function validateAskInput(input2) {
+  if (!input2 || typeof input2 !== "object")
+    throw new ValidationError("body must be a JSON object");
+  const x = input2;
+  const context = str(x.context, "context", 6e3, true);
+  const options = list(x.options, "options", 8, 200);
+  const kind = oneOf(x.kind, "kind", KINDS, options.length ? "decision" : "question");
+  if (kind === "decision" && options.length < 2)
+    throw new ValidationError("decision requires at least 2 options");
+  if (x.blocking !== void 0 && typeof x.blocking !== "boolean")
+    throw new ValidationError("blocking must be true or false");
+  const wake = labelValue(str(x.wake, "wake", 200, false), "wake");
+  const problem = wakeProblem(wake);
+  if (problem)
+    throw new ValidationError(problem);
+  let visuals;
+  try {
+    visuals = parseVisuals(x.visuals);
+  } catch (error62) {
+    if (error62 instanceof VisualError)
+      throw new ValidationError(error62.message);
+    throw error62;
+  }
+  return {
+    project: labelValue(str(x.project, "project", 80, true), "project"),
+    title: str(x.title, "title", 300, true),
+    context,
+    kind,
+    priority: oneOf(x.priority, "priority", PRIORITIES, "p2"),
+    blocking: x.blocking === true,
+    options,
+    repo: labelValue(str(x.repo, "repo", 200, false), "repo"),
+    links: list(x.links, "links", 10, 500),
+    wake,
+    visuals
+  };
+}
+var PRIVATE_HOST = /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1?\]|\[fd|\[fe80)/i;
+function parseWake(wake) {
+  const value = (wake ?? "").trim();
+  if (!value)
+    return { kind: "none" };
+  const index = value.indexOf(":");
+  const scheme = index < 0 ? value : value.slice(0, index);
+  const target = index < 0 ? "" : value.slice(index + 1);
+  if (scheme === "capy" && target)
+    return { kind: "capy", threadId: target };
+  if ((scheme === "http" || scheme === "https") && target)
+    return { kind: "http", url: value };
+  return { kind: "none", ref: value };
+}
+function wakeProblem(wake) {
+  const parsed = parseWake(wake);
+  if (parsed.kind !== "http")
+    return void 0;
+  let url2;
+  try {
+    url2 = new URL(parsed.url);
+  } catch {
+    return "wake: esa URL no es v\xE1lida";
+  }
+  if (PRIVATE_HOST.test(url2.hostname))
+    return "wake: la URL apunta a una direcci\xF3n privada; us\xE1 un endpoint p\xFAblico";
+  return void 0;
+}
 
 // packages/core/dist/chat.js
 function projectName(value) {
@@ -36797,7 +36946,7 @@ var INSTRUCTIONS = [
   "- `project`: el repo o proyecto real, corto; es lo que agrupa y filtra en la bandeja.",
   '- `title`: la decisi\xF3n en una l\xEDnea, entendible desde el celular sin abrir nada m\xE1s. Nada de "consulta sobre el refactor".',
   "- `context`: qu\xE9 est\xE1s haciendo, qu\xE9 probaste, qu\xE9 recomend\xE1s y qu\xE9 cambia seg\xFAn la respuesta. Corto: si no cabe en dos o tres frases, sobra detalle.",
-  "- `kind`: `question` para informaci\xF3n, `decision` cuando hay opciones (carg\xE1 `options`, m\xE1ximo 8), `action` cuando tiene que hacer algo.",
+  "- `kind`: `question` para informaci\xF3n, `decision` cuando hay al menos dos opciones (carg\xE1 `options`, m\xE1ximo 8), `action` cuando tiene que hacer algo. El gateway rechaza una pregunta sin `context` y una `decision` con menos de dos `options`.",
   "- `priority`: `p0` urgente, `p1` bloquea hoy, `p2` normal, `p3` cuando pueda. No mandes todo en `p0`.",
   "- `blocking`: solo si de verdad no pod\xE9s seguir nada. Lo que bloquea aparece primero en la bandeja.",
   "- `wake`: c\xF3mo te avisa. `capy:<thread>` si corr\xE9s en un thread de Capy, `https://\u2026` para un webhook, `codex:`, `opencode:`, `pi:`, `claude:` o `shell:` si hay un `an watch` en esa m\xE1quina. Sin `wake`, lo busc\xE1s con check_answers.",
@@ -36864,17 +37013,17 @@ function buildServer(client2) {
     inputSchema: {
       project: external_exports.string().describe("Proyecto o repo al que corresponde"),
       title: external_exports.string().describe("La pregunta, entendible sin m\xE1s contexto"),
-      context: external_exports.string().optional().describe("Lo m\xEDnimo para responder: qu\xE9 est\xE1s haciendo, qu\xE9 probaste, qu\xE9 recomend\xE1s, y la conclusi\xF3n que el gr\xE1fico apoya"),
-      kind: external_exports.enum(KINDS).optional().describe("question, decision (con options) o action (algo que tiene que hacer Rama)"),
+      context: external_exports.string().min(1).describe("Lo m\xEDnimo para responder: qu\xE9 est\xE1s haciendo, qu\xE9 probaste, qu\xE9 recomend\xE1s, y la conclusi\xF3n que el gr\xE1fico apoya"),
+      kind: external_exports.enum(KINDS).optional().describe("question, decision (con al menos 2 options) o action (algo que tiene que hacer Rama)"),
       priority: external_exports.enum(PRIORITIES).optional().describe("p0 urgente \u2026 p3 baja; por defecto p2"),
       blocking: external_exports.boolean().optional().describe("true si no pod\xE9s seguir nada sin la respuesta"),
-      options: external_exports.array(external_exports.string()).max(8).optional().describe("Opciones para elegir, si es una decisi\xF3n"),
+      options: external_exports.array(external_exports.string()).max(8).optional().describe("Opciones para elegir; al menos 2 si es una decisi\xF3n"),
       repo: external_exports.string().optional(),
       links: external_exports.array(external_exports.string()).max(10).optional(),
       wake: external_exports.string().optional().describe("C\xF3mo avisarte cuando llegue la respuesta: capy:<threadId> si corr\xE9s en un thread de Capy; https://\u2026 para un webhook propio; codex:<sesi\xF3n>, opencode:<sesi\xF3n>, pi:<sesi\xF3n>, claude:<sesi\xF3n> o shell:<comando> si hay un an watch corriendo en esta m\xE1quina. Sin wake, la busc\xE1s con check_answers."),
       visuals: external_exports.array(external_exports.object({ title: external_exports.string().max(VISUAL_LIMITS.title).optional(), html: external_exports.string().max(VISUAL_LIMITS.html) })).max(VISUAL_LIMITS.max).optional().describe("Gr\xE1ficos que se renderizan junto a la pregunta, en un iframe aislado. `html` es un fragmento autocontenido (SVG, CSS o JS inline), sin recursos externos ni fondo propio, que usa los tokens var(--an-*) para adaptarse al tema claro y oscuro. `title` es el ep\xEDgrafe. Ver las instrucciones del servidor.")
     }
-  }, async (input2) => text(brief(await client2.ask(input2))));
+  }, async (input2) => text(brief(await client2.ask(validateAskInput(input2)))));
   server2.registerTool("check_answers", { description: 'Trae las respuestas nuevas de Rama y las marca como entregadas. Llamala entre pasos si no us\xE1s wake ni channels; si no hay nada, devuelve "No hay respuestas nuevas."', inputSchema: {} }, async () => {
     const answered = await client2.answers();
     for (const ask of answered)

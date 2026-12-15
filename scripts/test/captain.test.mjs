@@ -24,6 +24,8 @@ test('the ask hint carries the Captain identity and wakes its own thread', () =>
   const line = askHint({agent: 'captain-r4code', project: 'r4code', thread: 'jam_123'});
   assert.match(line, /^AN_AGENT=captain-r4code ~\/\.local\/bin\/an ask /);
   assert.match(line, /--project r4code/);
+  assert.match(line, /--context "<contexto>"/);
+  assert.equal((line.match(/--option /g) ?? []).length, 2);
   assert.match(line, /--wake capy:jam_123/);
   assert.match(askHint({agent: 'captain-r4code', project: 'r4code'}), /--wake capy:<threadId>/);
 });

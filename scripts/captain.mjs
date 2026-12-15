@@ -21,5 +21,5 @@ export function clientAgent(client, host = 'pve') {
 
 export function askHint({agent, project, thread}) {
   const wake = thread ? `capy:${thread}` : 'capy:<threadId>';
-  return `AN_AGENT=${agent} ~/.local/bin/an ask "<pregunta>" --project ${project} --wake ${wake} --kind decision --priority p2`;
+  return `AN_AGENT=${agent} ~/.local/bin/an ask "<pregunta>" --project ${project} --context "<contexto>" --wake ${wake} --kind decision --option "<opción A>" --option "<opción B>" --priority p2`;
 }
