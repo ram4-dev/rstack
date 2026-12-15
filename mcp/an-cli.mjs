@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// packages/cli/src/main.ts
+// packages/cli/dist/main.js
 import { spawn } from "node:child_process";
 import { mkdirSync, openSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -8,9 +8,133 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+// packages/core/dist/visual.js
+var VISUAL_LIMITS = { max: 2, html: 5e3, title: 120 };
+var VisualError = class extends Error {
+};
+var EXTERNAL = /(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i;
+function visualProblem(html) {
+  if (EXTERNAL.test(html))
+    return "no puede cargar nada de afuera: sin <script src>, sin CDN, sin fuentes ni im\xE1genes externas";
+  if (/<iframe|<object|<embed/i.test(html))
+    return "no puede incluir <iframe>, <object> ni <embed>";
+  if (/<\/?(?:html|head|body)\b/i.test(html))
+    return "va solo el fragmento: sin <html>, <head> ni <body>";
+  if (/position\s*:\s*fixed/i.test(html))
+    return "no uses position: fixed; el alto lo define el contenido";
+  return void 0;
+}
+function parseVisuals(value) {
+  if (value === void 0 || value === null || value === "")
+    return [];
+  if (!Array.isArray(value))
+    throw new VisualError("visuals must be a list");
+  if (value.length > VISUAL_LIMITS.max)
+    throw new VisualError(`visuals has more than ${VISUAL_LIMITS.max} items`);
+  return value.map((item, i) => {
+    if (!item || typeof item !== "object")
+      throw new VisualError(`visuals[${i}] must be an object with html`);
+    const { html, title } = item;
+    if (typeof html !== "string" || !html.trim())
+      throw new VisualError(`visuals[${i}].html is required`);
+    if (html.length > VISUAL_LIMITS.html)
+      throw new VisualError(`visuals[${i}].html is longer than ${VISUAL_LIMITS.html} characters`);
+    const problem = visualProblem(html);
+    if (problem)
+      throw new VisualError(`visuals[${i}].html ${problem}`);
+    if (title !== void 0 && title !== null && title !== "") {
+      if (typeof title !== "string")
+        throw new VisualError(`visuals[${i}].title must be a string`);
+      if (title.length > VISUAL_LIMITS.title)
+        throw new VisualError(`visuals[${i}].title is longer than ${VISUAL_LIMITS.title} characters`);
+      return { title: title.trim(), html: html.trim() };
+    }
+    return { html: html.trim() };
+  });
+}
+
 // packages/core/dist/ask.js
+var KINDS = ["question", "decision", "action"];
+var PRIORITIES = ["p0", "p1", "p2", "p3"];
+var LABEL_SAFE = /^[^\u0000-\u001f\u007f]*$/;
 var ValidationError = class extends Error {
 };
+function str(value, field, max, required) {
+  if (value === void 0 || value === null || value === "") {
+    if (required)
+      throw new ValidationError(`${field} is required`);
+    return void 0;
+  }
+  if (typeof value !== "string")
+    throw new ValidationError(`${field} must be a string`);
+  const trimmed = value.trim();
+  if (required && !trimmed)
+    throw new ValidationError(`${field} is required`);
+  if (trimmed.length > max)
+    throw new ValidationError(`${field} is longer than ${max} characters`);
+  return trimmed;
+}
+function labelValue(value, field) {
+  if (value === void 0)
+    return void 0;
+  if (!LABEL_SAFE.test(value) || new TextEncoder().encode(value).length > 200)
+    throw new ValidationError(`${field} must be one line under 200 bytes`);
+  return value;
+}
+function oneOf(value, field, allowed, fallback) {
+  if (value === void 0 || value === null || value === "")
+    return fallback;
+  if (typeof value !== "string" || !allowed.includes(value))
+    throw new ValidationError(`${field} must be one of ${allowed.join(", ")}`);
+  return value;
+}
+function list(value, field, maxItems, maxLength) {
+  if (value === void 0 || value === null)
+    return [];
+  if (!Array.isArray(value))
+    throw new ValidationError(`${field} must be a list of strings`);
+  if (value.length > maxItems)
+    throw new ValidationError(`${field} has more than ${maxItems} items`);
+  return value.map((item, i) => str(item, `${field}[${i}]`, maxLength, true));
+}
+function validateAskInput(input) {
+  if (!input || typeof input !== "object")
+    throw new ValidationError("body must be a JSON object");
+  const x = input;
+  const context = str(x.context, "context", 6e3, true);
+  const options = list(x.options, "options", 8, 200);
+  const kind = oneOf(x.kind, "kind", KINDS, options.length ? "decision" : "question");
+  if (kind === "decision" && options.length < 2)
+    throw new ValidationError("decision requires at least 2 options");
+  if (x.blocking !== void 0 && typeof x.blocking !== "boolean")
+    throw new ValidationError("blocking must be true or false");
+  const wake = labelValue(str(x.wake, "wake", 200, false), "wake");
+  const problem = wakeProblem(wake);
+  if (problem)
+    throw new ValidationError(problem);
+  let visuals;
+  try {
+    visuals = parseVisuals(x.visuals);
+  } catch (error) {
+    if (error instanceof VisualError)
+      throw new ValidationError(error.message);
+    throw error;
+  }
+  return {
+    project: labelValue(str(x.project, "project", 80, true), "project"),
+    title: str(x.title, "title", 300, true),
+    context,
+    kind,
+    priority: oneOf(x.priority, "priority", PRIORITIES, "p2"),
+    blocking: x.blocking === true,
+    options,
+    repo: labelValue(str(x.repo, "repo", 200, false), "repo"),
+    links: list(x.links, "links", 10, 500),
+    wake,
+    visuals
+  };
+}
+var PRIVATE_HOST = /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1?\]|\[fd|\[fe80)/i;
 function parseWake(wake) {
   const value = (wake ?? "").trim();
   if (!value)
@@ -23,6 +147,20 @@ function parseWake(wake) {
   if ((scheme === "http" || scheme === "https") && target)
     return { kind: "http", url: value };
   return { kind: "none", ref: value };
+}
+function wakeProblem(wake) {
+  const parsed = parseWake(wake);
+  if (parsed.kind !== "http")
+    return void 0;
+  let url;
+  try {
+    url = new URL(parsed.url);
+  } catch {
+    return "wake: esa URL no es v\xE1lida";
+  }
+  if (PRIVATE_HOST.test(url.hostname))
+    return "wake: la URL apunta a una direcci\xF3n privada; us\xE1 un endpoint p\xFAblico";
+  return void 0;
 }
 
 // packages/core/dist/chat.js
@@ -134,7 +272,7 @@ var Client = class _Client {
   }
 };
 
-// packages/cli/src/adapters.ts
+// packages/cli/dist/adapters.js
 function answerText(ask) {
   return [
     `Rama respondi\xF3 tu pregunta #${ask.id} (${ask.project}): "${ask.title}"`,
@@ -144,7 +282,8 @@ function answerText(ask) {
 }
 function commandFor(ask, env = process.env) {
   const wake = parseWake(ask.wake);
-  if (wake.kind === "capy" || wake.kind === "http") return null;
+  if (wake.kind === "capy" || wake.kind === "http")
+    return null;
   const text = answerText(ask);
   const scheme = (ask.wake ?? "").includes(":") ? ask.wake.slice(0, ask.wake.indexOf(":")) : "";
   const target = ask.wake?.slice(scheme.length + 1) ?? "";
@@ -180,13 +319,14 @@ function commandFor(ask, env = process.env) {
   return null;
 }
 
-// packages/cli/src/main.ts
+// packages/cli/dist/main.js
 var HELP = `an: preguntas de agentes para Rama
 
-  an ask <t\xEDtulo> --project <p> [--context <texto> | --context -] [--kind question|decision|action]
+  an ask <t\xEDtulo> --project <p> --context <texto>|--context - [--kind question|decision|action]
          [--priority p0|p1|p2|p3] [--blocking] [--option <o>]... [--repo <r>] [--link <url>]... [--wake <ref>]
          [--html <archivo|->]...
-                         publica una pregunta y muestra su id
+                         publica una pregunta y muestra su id. El t\xEDtulo, el contexto y
+                         (si es decision) al menos dos --option son obligatorios
   an answers             respuestas que llegaron y todav\xEDa no le\xEDste
   an chat list --project <p> [--before <cursor>]
   an chat read --project <p> --repo <due\xF1o/repo> --issue <n>
@@ -209,12 +349,14 @@ Entorno: AN_URL (el gateway) y AN_KEY (la key de este agente).
 --json imprime JSON.`;
 function duration(text) {
   const m = /^(\d+)(s|m|h)?$/.exec(text);
-  if (!m) throw new Error(`duraci\xF3n inv\xE1lida: ${text}`);
+  if (!m)
+    throw new Error(`duraci\xF3n inv\xE1lida: ${text}`);
   return Number(m[1]) * { s: 1e3, m: 6e4, h: 36e5 }[m[2] ?? "s"];
 }
 async function readStdin() {
   const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
+  for await (const chunk of process.stdin)
+    chunks.push(chunk);
   return Buffer.concat(chunks).toString("utf8");
 }
 function logFile(id) {
@@ -223,9 +365,11 @@ function logFile(id) {
   return join(dir, `${id}.log`);
 }
 function deliver(ask, out = console.log) {
-  if (ask.status !== "answered" || !ask.answer) return "none";
+  if (ask.status !== "answered" || !ask.answer)
+    return "none";
   const wake = parseWake(ask.wake);
-  if (wake.kind === "capy" || wake.kind === "http") return "skip";
+  if (wake.kind === "capy" || wake.kind === "http")
+    return "skip";
   const command = commandFor(ask);
   if (!command) {
     out(`${ask.id} sin wake reconocido (${ask.wake ?? "ninguno"}): lo lee el agente con an answers`);
@@ -256,7 +400,8 @@ function run(command, id, out) {
 }
 function format(ask) {
   const lines = [`${ask.id}  [${ask.project}] ${ask.status}  ${ask.priority}  ${ask.title}`];
-  if (ask.answer) lines.push(`  respuesta: ${ask.answer.choice ? `(${ask.answer.choice}) ` : ""}${ask.answer.text}`);
+  if (ask.answer)
+    lines.push(`  respuesta: ${ask.answer.choice ? `(${ask.answer.choice}) ` : ""}${ask.answer.text}`);
   return lines.join("\n");
 }
 async function main(argv, client, out = console.log) {
@@ -294,7 +439,8 @@ async function main(argv, client, out = console.log) {
   const api = client ?? Client.fromEnv();
   const show = (x) => out(values.json ? JSON.stringify(x, null, 2) : Array.isArray(x) ? x.map(format).join("\n") || "Nada." : format(x));
   const id = () => {
-    if (!rest[0]) throw new Error(`falta el id: an ${command} <id>`);
+    if (!rest[0])
+      throw new Error(`falta el id: an ${command} <id>`);
     return rest[0];
   };
   switch (command) {
@@ -304,7 +450,8 @@ async function main(argv, client, out = console.log) {
       if (action === "list") {
         const page = await api.conversations(topic.project, values.before);
         const lines = page.conversations.map((c) => `${c.repo}#${c.issue} \xB7 ${c.count} mensajes \xB7 ${c.last?.text.slice(0, 90) ?? ""}`);
-        if (page.older) lines.push(`M\xE1s: --before ${page.older}`);
+        if (page.older)
+          lines.push(`M\xE1s: --before ${page.older}`);
         out(values.json ? JSON.stringify(page) : lines.join("\n") || "Sin conversaciones.");
       } else if (action === "read") {
         const result = await api.conversation(topic);
@@ -313,7 +460,8 @@ ${m.text}`).join("\n\n") || "Sin mensajes.");
       } else if (action === "post") {
         const result = await api.postMessage(topic, words.join(" ") === "-" ? await readStdin() : words.join(" "), values["request-id"]);
         out(values.json ? JSON.stringify(result) : result.message.id);
-      } else throw new Error("Us\xE1 an chat list, read o post.");
+      } else
+        throw new Error("Us\xE1 an chat list, read o post.");
       return 0;
     }
     case "ask": {
@@ -324,7 +472,7 @@ ${m.text}`).join("\n\n") || "Sin mensajes.");
         const caption = /<title>([^<]{1,120})<\/title>/i.exec(html)?.[1]?.trim();
         return caption ? { title: caption, html } : { html };
       }));
-      const ask = await api.ask({
+      const ask = await api.ask(validateAskInput({
         project: values.project ?? "",
         title,
         context,
@@ -336,9 +484,11 @@ ${m.text}`).join("\n\n") || "Sin mensajes.");
         links: values.link,
         wake: values.wake,
         ...visuals.length ? { visuals } : {}
-      });
-      if (values.json) show(ask);
-      else out(ask.id);
+      }));
+      if (values.json)
+        show(ask);
+      else
+        out(ask.id);
       return 0;
     }
     case "answers":
@@ -367,13 +517,17 @@ ${m.text}`).join("\n\n") || "Sin mensajes.");
       for (; ; ) {
         const waiting = await api.answers();
         for (const ask of waiting) {
-          if (seen.has(ask.id)) continue;
+          if (seen.has(ask.id))
+            continue;
           const delivery = deliver(ask, out);
-          if (delivery === "skip") continue;
-          if (delivery === "sent") await api.ack(ask.id);
+          if (delivery === "skip")
+            continue;
+          if (delivery === "sent")
+            await api.ack(ask.id);
           seen.add(ask.id);
         }
-        if (values.once) return 0;
+        if (values.once)
+          return 0;
         await new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
       }
     }
@@ -382,11 +536,8 @@ ${m.text}`).join("\n\n") || "Sin mensajes.");
   }
 }
 
-// packages/cli/src/an.ts
-main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
-  (error) => {
-    console.error(`an: ${error.message}`);
-    process.exit(1);
-  }
-);
+// packages/cli/dist/an.js
+main(process.argv.slice(2)).then((code) => process.exit(code), (error) => {
+  console.error(`an: ${error.message}`);
+  process.exit(1);
+});
