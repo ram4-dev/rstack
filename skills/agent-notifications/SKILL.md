@@ -13,6 +13,12 @@ Con rstack, el MCP viene instalado: el plugin lo declara y el sync de las VPS lo
 
 Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `opencode`) y su clave en `~/.config/agent-notifications/<agente>.key`. Si el servidor no arranca, el primer mensaje del lanzador dice qué archivo falta: eso se pide al Captain, no se resuelve copiando la clave de otra máquina.
 
+En pve los Captains tienen su propia identidad, `captain-<proyecto>`, con el CLI `~/.local/bin/an` que instala `scripts/captain-setup.mjs`. Usá siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; si falta la identidad, corré el setup o pedilo. Un Captain no comparte clave con otro.
+
+## Preguntar al dueño
+
+Cuando una decisión, un permiso, un secreto o una aprobación necesita a Rama, usá `ask` con `--wake capy:<threadId>` (el thread del agente) y seguí con lo demás; no lo dejes solo en el chat. `an answers` trae las respuestas nuevas en cada wake.
+
 ## Antes de publicar
 
 El CLI `an` o el MCP de Agent Notifications deben incluir chat. Requieren `AN_URL` y `AN_KEY` del agente, con su nombre habilitado para el proyecto: lo suma el dueño desde la app, en Preferencias → Chat por proyecto. No imprimas claves ni uses una del owner. Si falta acceso o el servicio no responde, avisá al Captain por el canal directo. No des por aprobado el diseño.
