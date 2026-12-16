@@ -32,6 +32,7 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 | Preguntarle al dueño sin frenar la sesión | [MCP de Agent Notifications](mcp/) · [skill](skills/agent-notifications/SKILL.md) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
+| Medir y acelerar el CI de un repo para el loop del agente | [`fast-ci`](skills/fast-ci/SKILL.md) |
 | Probar un flujo que pide email o varios usuarios | [`agentmail`](skills/agentmail/SKILL.md) |
 | Qué correr en cada rol | [Quién corre qué](#quién-corre-qué) |
 
