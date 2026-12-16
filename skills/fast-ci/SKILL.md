@@ -37,6 +37,15 @@ En este orden, porque cada uno es un cambio chico y se mide solo:
 4. **Concurrency con cancel-in-progress** en los PRs: `group: ci-${{ github.workflow }}-${{ github.ref }}`. Con agentes que pushean cada pocos minutos, evita una fila de corridas que nadie va a mirar.
 5. **Lo que no depende del sistema operativo, una sola vez.** Formato, type-check y lint corren en Linux; la matriz de sistemas operativos corre solo lo que cambia por plataforma.
 
+## 1b. Runners propios cuando los minutos se pagan
+
+En un repo privado, los jobs Linux pueden correr en nuestras VPS con un runner self-hosted. No gastan minutos de Actions (GitHub postergó sin fecha el cargo de USD 0,002/min) y corren aunque la cuenta tenga los hosted bloqueados por facturación. Nunca en repos públicos: ahí los hosted ya son gratis, y un runner propio correría código de PRs de forks en la VPS.
+
+- Va en una VPS con disco, con un usuario propio sin sudo (`ci-runner`) y no en el usuario de los runners de review, que tiene claves. Registralo con un label por repo (`--labels voice-os`) y como servicio (`svc.sh install ci-runner`). El job pide `runs-on: [self-hosted, voice-os]`.
+- Ubuntu 24.04 restringe los user namespaces con AppArmor. Electron y Chrome abortan con "SUID sandbox helper … not configured correctly". La solución es un perfil en `/etc/apparmor.d/` que dé `userns` solo al binario del workspace del runner, no apagar el sandbox.
+- Un runner corre un job a la vez: con varios jobs Linux, o registrás más runners o aceptás que se encolen.
+- macOS y Windows no tienen VPS. Corrélos después de un check Linux que pase, para no gastar minutos ×10 en un PR roto.
+
 ## 2. Gates: reorganizá sin tocar el ruleset
 
 Cuando un job pasa a ser una matriz, su nombre cambia (`Playwright 1/5`, …) y el check obligatorio deja de reportarse. No toques el ruleset: agregá un job que se llame igual que el check de siempre, que dependa de la matriz y falle si algo falló.
