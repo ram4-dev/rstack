@@ -64,6 +64,7 @@ Un test que falla a veces es una trampa para el agente: lo ve en rojo, asume que
 2. Antes de sacarlo, buscá qué estaba escondiendo: `gh run view <id> --log | grep -E "[0-9]+ flaky|retry #"` en las últimas corridas.
 3. Reproducí la inestabilidad en local, con carga: `npx playwright test <archivo> -g "<test>" --repeat-each 20 --retries 0` (con `xvfb-run -a` si es Electron en Linux). Una falla en 5 a 20 corridas alcanza para confirmarla.
 4. Arreglá la causa (una carrera en la app, un timeout de una herramienta de testing que se queda corto con todos los workers ocupados), volvé a correr el `--repeat-each` y recién ahí sacá el retry.
+5. No te quedes con la primera hipótesis: instrumentá. Un log con timestamps de los eventos que importan (foco, show, el check que falla) te dice qué pasó realmente. En voice-os parecía un blur tardío de X11, pero era el \`show()\` de arranque llegando 4 s tarde porque el test empezaba antes de \`ready-to-show\`. Para reproducir con carga, corré el \`--repeat-each\` con dos loops de CPU de fondo.
 
 ## 4. Antes de optimizar, borrá
 
