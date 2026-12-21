@@ -1,0 +1,13 @@
+{
+  "machines": {
+    "faro": {"roles": ["captain"]},
+    "taller": {"roles": ["worker", "validation"], "maxSessions": 4},
+    "galpon": {"roles": ["worker"], "maxSessions": 2},
+    "banco": {"roles": ["validation"]}
+  },
+  "worker": {"minFreeRamGb": 4, "minFreeDiskGb": 20},
+  "verifier": {"separateMachine": true},
+  "repos": {
+    "acme/tienda": {"taller": "high", "galpon": "low", "banco": "high"}
+  }
+}

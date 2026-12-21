@@ -4,7 +4,7 @@
 //
 //   node scripts/ael-setup.mjs                      # en el repo actual, con tu clave de ~/.ssh/ael_design
 //   node scripts/ael-setup.mjs --root ../otro        # en otro repo
-//   node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./pve.pub
+//   node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./captain-tp.pub
 //   node scripts/ael-setup.mjs --generate rama       # crea la privada en ~/.ssh/ael_design
 //   node scripts/ael-setup.mjs --generate captain-r4code=~/.ssh/ael_design.r4code
 //                                                    # una clave por Captain, cada una con su principal
@@ -82,7 +82,7 @@ else {
 }
 
 // Firmantes: las públicas viajan en el repo, las privadas no. Sin `--signer`, el default es tu clave.
-// `--generate` acepta `principal` o `principal=ruta`, para tener una clave por Captain en pve.
+// `--generate` acepta `principal` o `principal=ruta`, para tener una clave por Captain en su máquina.
 const signers = all('signer').map(entry => {
   const [principal, path = ''] = entry.split('=');
   return {principal, path};

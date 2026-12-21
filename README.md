@@ -25,6 +25,7 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 | Las claves por repo (labels, `verificar`, `verificar formal`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
 | El despacho en una VM | [`factory/`](factory/README.md) |
+| En qué máquinas corre cada rol | [Dónde corre cada rol](#dónde-corre-cada-rol) · [`dispatch.example.json`](config/dispatch.example.json) |
 | Los modelos del flujo en Capy (implementación, verifier y fallback de cuota) | [`config/models.json`](config/models.json) |
 | Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
 | Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
@@ -44,6 +45,28 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 
 **Architect**: uno por proyecto, persistente, en la tripulación del Captain. No es otro Captain: no despacha ni planifica. [`rstack:architect`](agents/architect.md) audita cada propuesta de diseño AEL en el chat del issue y responde PASS o CAMBIOS. No escribe spec ni código y no firma; por eso corre en una VPS de workers, lejos de las claves.
 
+## Dónde corre cada rol
+
+rstack no conoce tus máquinas: las declarás vos, fuera del repo, en `~/.config/rstack/dispatch.json` o en la ruta de `RSTACK_DISPATCH`. Copiá [`config/dispatch.example.json`](config/dispatch.example.json) y poné las tuyas.
+
+| Clave | Qué define | Por defecto |
+|---|---|---|
+| `machines.<nombre>.roles` | `captain`, `worker`, `validation` (donde corre el verifier si no va en la sesión del worker). Una máquina puede tener varios | obligatorio |
+| `machines.<nombre>.maxSessions` | Cuántas sesiones de worker a la vez | sin límite |
+| `worker.minFreeRamGb`, `worker.minFreeDiskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker | sin mínimo |
+| `verifier.separateMachine` | Si el verifier va en otra máquina que el worker | `false` |
+| `repos.<owner/nombre>` | Las únicas máquinas de workers y validación que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | todas, hasta `high` |
+
+```sh
+node scripts/dispatch-config.mjs --check                                                  # valida y avisa
+node scripts/dispatch-config.mjs --role worker --repo acme/tienda --complexity medium     # candidatas, en JSON
+node scripts/dispatch-config.mjs --role validation --repo acme/tienda --complexity medium --worker taller
+```
+
+El script dice qué máquinas pueden; el Captain mide la carga, elige una y abre la sesión. `factory/` no lee este archivo: despacha en la máquina donde corre, con [su propia config](factory/README.md#config).
+
+La regla que no cambia con la config: la clave privada de diseño vive en la máquina de los Captains y en la del dueño, nunca donde pueda leerla un worker o el Architect. Si tenés una sola máquina podés darle todos los roles, pero `--check` te avisa que esa separación se pierde. Cómo guardarla está en [Dónde vive la clave privada](#dónde-vive-la-clave-privada).
+
 ## Preguntar sin frenar la sesión
 
 Una sesión desatendida no puede quedarse esperando a una persona. Cuando el playbook llega a una decisión de producto, a un dato que solo tiene el dueño o a un permiso, la pregunta va a **Agent Inbox** y la sesión sigue con todo lo que no depende de la respuesta.
@@ -62,14 +85,16 @@ Cada sesión usa la clave de su agente (`~/.config/agent-notifications/<agente>.
 
 ## Agent Notifications del Captain
 
-Los Captains viven en pve y cada uno tiene su propia identidad: la clave `captain-<proyecto>` y el CLI `an`. El setup base es [`scripts/captain-setup.mjs`](scripts/captain-setup.mjs):
+Los Captains viven en [la máquina con rol `captain`](#dónde-corre-cada-rol) y cada uno tiene su propia identidad: la clave `captain-<proyecto>` y el CLI `an`. El setup base es [`scripts/captain-setup.mjs`](scripts/captain-setup.mjs), y se corre en esa máquina:
 
 ```sh
 vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code --thread <thread id>
 vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code --check
 ```
 
-Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an` en pve, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode en pve con las claves `claude-pve`, `codex-pve` y `opencode-pve`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita Rama va por `ask` con `--context` y `--wake capy:<thread id>` (y al menos dos `--option` si es una decisión), no solo por el chat.
+Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an`, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode con las claves `claude-<host>`, `codex-<host>` y `opencode-<host>`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita Rama va por `ask` con `--context` y `--wake capy:<thread id>` (y al menos dos `--option` si es una decisión), no solo por el chat.
+
+`<host>` sale de `--host`; si no, de la config cuando hay una sola máquina `captain`; si no, del hostname corto. Si la máquina ya tiene claves, dale en la config el nombre con el que se crearon: con otro nombre, el setup crea claves nuevas y reemplaza las que están en uso. `--check` muestra qué nombre va a usar, sin escribir.
 
 ## El review adversarial es obligatorio
 
@@ -118,7 +143,7 @@ Si el perfil del repo (`docs/issue-workflow.md` › `## Perfil rstack`) no decla
 
 ```sh
 node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más
-node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./pve.pub
+node scripts/ael-setup.mjs --signer rama=~/.ssh/ael_design.pub --signer captain-tp=./captain-tp.pub
 node scripts/ael-setup.mjs --generate rama                   # crea la privada si no existe
 node scripts/ael-setup.mjs --generate rama --generate captain-tp=~/.ssh/ael_design.tp
                                                              # una clave por firmante, cada una con su principal
@@ -157,10 +182,10 @@ El worker lo corre como preflight (paso 0 de `issue-worker`) y la provisión de 
 Tres niveles, de menor a mayor garantía:
 
 - **Archivo**: `~/.ssh/ael_design` con permisos 600. Simple, y cualquier proceso del mismo usuario puede leerla.
-
-En esta org la privada vive en dos lugares y en ningún otro: la Mac de Rama (`~/.ssh/ael_design`) y **pve**, donde viven los Captains y nunca un worker (`~/.ssh/ael_design`, usuario `meeting`; la pública se copia a la Mac como `~/.ssh/ael_design.pve.pub` para poder registrarla sin volver a entrar). El principal es `rama` para la Mac y `captain-<proyecto>` para pve. `allowed_signers` lista las dos, cada una con su principal (`rama` y `captain-<proyecto>`), así que cualquiera de los dos acepta un cambio de spec y el recibo dice cuál fue. Una VPS de workers no tiene ninguna de las dos.
 - **Agente SSH**: la privada vive en `ssh-agent`, el llavero de macOS o 1Password, y se firma con `ssh-keygen -Y sign -f ~/.ssh/ael_design.pub`. Con passphrase, la clave se desbloquea una vez por sesión con `ssh-add` y el agente firma sin verla.
 - **Hardware**: `ssh-keygen -t ed25519-sk` con una llave física. La privada nunca existe fuera del token y cada firma pide un toque.
+
+La privada vive en [la máquina de los Captains](#dónde-corre-cada-rol) y en la del dueño, y en ningún otro lado: una máquina de workers no tiene ninguna. No se copia de una a otra: cada una tiene la suya, y lo que viaja para registrarla es la pública. `allowed_signers` lista las dos, cada una con su principal (por ejemplo, `rama` para el dueño y `captain-<proyecto>` para el Captain), así que cualquiera de los dos acepta un cambio de spec y el recibo dice cuál fue.
 
 Para rotar, no borres la línea: vencé la clave vieja con `valid-before="AAAA-MM-DD"` en `allowed_signers`, porque borrarla invalida también los recibos ya commiteados.
 

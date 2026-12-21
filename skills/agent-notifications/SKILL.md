@@ -13,7 +13,7 @@ Con rstack, el MCP viene instalado: el plugin lo declara y el sync de las VPS lo
 
 Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `opencode`) y su clave en `~/.config/agent-notifications/<agente>.key`. Si el servidor no arranca, el primer mensaje del lanzador dice qué archivo falta: eso se pide al Captain, no se resuelve copiando la clave de otra máquina.
 
-En pve los Captains tienen su propia identidad, `captain-<proyecto>`, con el CLI `~/.local/bin/an` que instala `scripts/captain-setup.mjs`. Usá siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; si falta la identidad, corré el setup o pedilo. Un Captain no comparte clave con otro.
+En [la máquina de los Captains](../../README.md#dónde-corre-cada-rol), cada uno tiene su propia identidad, `captain-<proyecto>`, con el CLI `~/.local/bin/an` que instala `scripts/captain-setup.mjs`. Usá siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; si falta la identidad, corré el setup o pedilo. Un Captain no comparte clave con otro.
 
 ## Preguntar al dueño
 
