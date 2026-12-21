@@ -17,6 +17,7 @@ Si el archivo o la sección no existen, usá los valores por defecto y decilo en
 | `probar la PR` | Cómo la prueba el dueño. | `gh pr checkout <PR>` |
 | `merge` | Cómo entra la PR a `main` (por ejemplo, encolarla en la merge queue) y si espera algo antes, como el OK del dueño. Si no dice que espera, el worker lo hace al abrir la PR. | Nunca mergees: lo hace el dueño |
 | `checks a ignorar` | Checks de CI que fallan siempre por motivos ajenos. | Ninguno |
+| `checks solo en lista` | Checks que no pueden dar verde en un borrador, porque fallan a propósito o recién corren al pasar la PR a lista. No frenan ese paso, pero sí el merge si son requeridos. | Ninguno |
 | `prohibido` | Comandos o rutas que el agente nunca corre o pushea. | Ninguno además de las reglas de la skill |
 | `riesgo alto` | Áreas que nunca se resuelven en la sesión sin issue (dinero, permisos, on-chain…). | Dinero, permisos, seguridad y migraciones |
 
