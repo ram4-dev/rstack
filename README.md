@@ -28,9 +28,8 @@ Seis etapas, y un [reparto de roles](skills/issue-worker/roles.md) que dice a qu
 | Dimensionar y partir en issues | [`plan-issues`](skills/plan-issues/SKILL.md) |
 | Las claves por repo (labels, `verificar`, `verificar formal`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
-| El despacho en una VM | [`factory/`](factory/README.md) |
 | En qué máquinas corre cada rol | [Dónde corre cada rol](#dónde-corre-cada-rol) · [`dispatch.example.json`](config/dispatch.example.json) |
-| Los modelos del flujo en Capy (implementación, verifier y fallback de cuota) | [`config/models.json`](config/models.json) |
+| Los modelos del worker, el verifier y el Architect | [`config/models.json`](config/models.json) · [Modelos](#modelos) |
 | Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
 | Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
@@ -79,9 +78,15 @@ node scripts/dispatch-config.mjs --role verifier --repo acme/tienda --complexity
 node scripts/machine-load.mjs --role worker --repo acme/tienda --sessions taller=2,galpon=0,altillo=0   # las mide y las ordena
 ```
 
-`dispatch-config` dice qué máquinas pueden. `machine-load` las mide por `ssh`, con el nombre de la config como alias, y descarta las que no llegan al mínimo o están en su tope. El Captain cuenta las sesiones, elige y abre: [`issue-dispatch`](skills/issue-dispatch/SKILL.md#2-elegir-la-máquina). `factory/` no lee este archivo: despacha en la máquina donde corre, con [su propia config](factory/README.md#config).
+`dispatch-config` dice qué máquinas pueden. `machine-load` las mide por `ssh`, con el nombre de la config como alias, y descarta las que no llegan al mínimo o están en su tope. El Captain cuenta las sesiones, elige y abre: [`issue-dispatch`](skills/issue-dispatch/SKILL.md#2-elegir-la-máquina).
 
 La regla que no cambia con la config: la clave privada de diseño vive en la máquina de los Captains y en la del dueño, nunca donde pueda leerla un worker o el Architect. Si tenés una sola máquina podés darle todos los roles, pero `--check` te avisa que esa separación se pierde. Cómo guardarla está en [Dónde vive la clave privada](#dónde-vive-la-clave-privada).
+
+## Modelos
+
+[`config/models.json`](config/models.json) es la única fuente: `implementation` para el worker y sus delegados, `verifier` y `architect`. `reasoning_mode: null` quiere decir que no se pasa esfuerzo. La complejidad de un issue decide en qué máquina corre, no con qué modelo, y cuando un proveedor llega a su límite [se espera el reset](skills/issue-dispatch/SKILL.md#límites-de-uso).
+
+Los IDs son los que usa este repo. Si tu plataforma los nombra distinto o usás otros, cambialos en tu fork: todavía no hay una config por usuario, como la de las máquinas. El hook de Claude Code pide que el verifier sea Opus.
 
 ## Preguntar sin frenar la sesión
 
@@ -222,7 +227,7 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 
 ## Cambiar rstack
 
-1. Editá en una rama y validá: `node scripts/check-docs.mjs`, `node --test factory/test/*.test.mjs hooks/test/*.test.mjs` y `claude plugin validate .`.
+1. Editá en una rama y validá: `node scripts/check-docs.mjs`, `node --test hooks/test/*.test.mjs scripts/test/*.test.mjs` y `claude plugin validate .`.
 2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 

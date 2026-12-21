@@ -77,6 +77,6 @@ Es uno por proyecto y persistente, como el Captain, pero no es otro Captain: es 
 | Quién es | La clave `architect-<proyecto>` en Agent Notifications, en la VPS donde corre |
 | Dónde corre | Un thread de la tripulación del Captain, en una VPS de workers, sin claves de firma |
 
-No ocupa lugar de worker: el factory no lo cuenta en el cupo de la máquina.
+No ocupa lugar de worker: el Captain no lo cuenta en el tope de la máquina.
 
 No espera a nadie: si pide cambios en un issue, pasa al siguiente. Revisa de a una propuesta, y el orden lo pone el Captain. Si la cola crece, el Captain puede lanzar revisores temporales que analizan en paralelo y terminan; el PASS lo da solo el Architect.

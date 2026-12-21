@@ -33,7 +33,7 @@ Una operación que falta no se simula. Hacé lo que el adaptador diga y contáse
 1. Copiá las plantillas donde las guarde tu plataforma: [`reglas.md`](plantillas/reglas.md), [`tripulacion.md`](plantillas/tripulacion.md) y [`proyecto.md`](plantillas/proyecto.md).
 2. Completá la ficha con tu encargo, el perfil de cada repo y su `AGENTS.md`. Preguntale al dueño solo lo que no puedas leer.
 3. Corré `node $P/scripts/dispatch-config.mjs --check`. Si falta la config, pedile al dueño que declare sus máquinas: [Dónde corre cada rol](../../README.md#dónde-corre-cada-rol). Sin config no se despacha.
-4. En cada repo, comprobá que existan los labels del perfil.
+4. En cada repo, creá los labels del perfil que falten y activá el borrado de la rama al mergear (`gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true`).
 5. Compará los checks que exige la rama principal (`gh api repos/<owner>/<repo>/rules/branches/<principal>` y su branch protection) con los que corren en un borrador, según los workflows y las últimas PRs. Los que en borrador fallan a propósito o no corren van en `checks solo en lista` del [perfil](../issue-worker/perfil.md): proponele al dueño declarar los que falten. Mirá también que vuelvan a correr al pasar a lista (`ready_for_review`); uno que no lo haga no se va a poner verde, y eso sí hay que arreglarlo en el repo.
 6. Si algún repo tiene `.ael/`, el proyecto necesita su clave de diseño, su identidad en el chat y su Architect: [Poner un repo en marcha](../../README.md#poner-un-repo-en-marcha). Una vez por proyecto, no por issue.
 7. Dejá andando lo que te despierta, si tu plataforma lo tiene, y anotá en la ficha cuándo vence.

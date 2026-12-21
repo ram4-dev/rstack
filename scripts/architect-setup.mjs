@@ -22,6 +22,9 @@ import {join, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {REGISTRY, agentName, brief, findArchitect, requestId, title, withProfileRow, workerAgents} from './architect.mjs';
 
+// El modelo sale de config/models.json, la única fuente; --model y --reasoning lo pisan para una corrida.
+const MODEL = JSON.parse(readFileSync(new URL('../config/models.json', import.meta.url), 'utf8')).architect;
+
 const {values} = parseArgs({
   options: {
     project: {type: 'string'},
@@ -32,8 +35,8 @@ const {values} = parseArgs({
     thread: {type: 'string'},
     'owner-key': {type: 'string'},
     agent: {type: 'string', multiple: true},
-    model: {type: 'string', default: 'anthropic/claude-opus-5-5'},
-    reasoning: {type: 'string', default: 'high'},
+    model: {type: 'string', default: MODEL.model_id},
+    reasoning: {type: 'string', default: MODEL.reasoning_mode ?? undefined},
     ref: {type: 'string', default: 'vps-live'},
     root: {type: 'string'},
     check: {type: 'boolean', default: false},
