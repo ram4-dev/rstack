@@ -11,13 +11,13 @@ Usá [Agent Notifications](https://github.com/ram4-dev/agent-notifications#conve
 
 Con rstack, el MCP viene instalado: el plugin lo declara y el sync de las VPS lo deja en Claude Code, Codex y OpenCode apuntando a `~/.aiglobal/mcp/an-mcp.mjs`. No hace falta agregar el servidor a mano ni clonar el repo de Agent Notifications en la máquina. Un agente sin MCP, como un thread de Capy, usa el CLI que el sync deja en `~/.local/bin/an` (puede no estar en el `PATH`: llamalo con la ruta).
 
-Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `opencode`) y su clave en `~/.config/agent-notifications/<agente>.key`. Si el servidor no arranca, el primer mensaje del lanzador dice qué archivo falta: eso se pide al Captain, no se resuelve copiando la clave de otra máquina.
+Cada cliente corre con su propia identidad (`AN_AGENT` = `claude`, `codex` u `opencode`) y su clave en `~/.config/agent-notifications/<agente>.key`. Si el servidor no arranca, el primer mensaje del lanzador dice qué archivo falta: eso se le pide al Captain, no se resuelve copiando la clave de otra máquina.
 
 En [la máquina de los Captains](../../README.md#dónde-corre-cada-rol), cada uno tiene su propia identidad, `captain-<proyecto>`, con el CLI `~/.local/bin/an` que instala `scripts/captain-setup.mjs`. Usá siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; si falta la identidad, corré el setup o pedilo. Un Captain no comparte clave con otro.
 
 ## Preguntar al dueño
 
-Cuando una decisión, un permiso, un secreto o una aprobación necesita a Rama, usá `ask` con `--context` (qué pasa, qué probaste y qué necesitás) y `--wake capy:<threadId>` (el thread del agente), y seguí con lo demás; no lo dejes solo en el chat. Si es una decisión (`--kind decision`), pasá al menos dos `--option`; el gateway rechaza un `ask` sin contexto o una decisión con menos de dos opciones. `an answers` trae las respuestas nuevas en cada wake.
+En un issue, al dueño le pregunta solo el Captain: un worker le pregunta a [su Captain](../issue-worker/roles.md). Por dónde pregunta un Captain lo dice el [adaptador](../captain/SKILL.md#operaciones-de-la-plataforma) de su plataforma. Si es por acá: cuando una decisión, un permiso, un secreto o una aprobación necesita al dueño, usá `ask` con `--context` (qué pasa, qué probaste y qué necesitás) y `--wake` (cómo te despierta la respuesta, por ejemplo `capy:<threadId>`), y seguí con lo demás; no lo dejes solo en el chat. Si es una decisión (`--kind decision`), pasá al menos dos `--option`; el gateway rechaza un `ask` sin contexto o una decisión con menos de dos opciones. `an answers` trae las respuestas nuevas en cada wake.
 
 ## Antes de publicar
 
@@ -39,4 +39,4 @@ El criterio, los roles y la secuencia completa están en [`diseno.md`](../issue-
 2. El worker publica la versión `vN`: qué cambia y por qué, alternativas, límites, cómo verificar las garantías, el parche de `.ael/` y su hash. Avisa directamente al Captain y pausa la implementación. El chat no despierta agentes.
 3. El Architect audita esa versión contra la base y los diseños en curso. Publica `CAMBIOS` con observaciones concretas o `PASS` con la versión y el hash revisados, y se lo reporta directamente al Captain.
 4. Con `CAMBIOS`, el worker responde en el mismo hilo con una versión nueva. Con `PASS`, el Captain coteja el reporte directo del Architect, firma esa versión y le manda el recibo al worker. Solo esa confirmación directa habilita implementar. Si el diseño cambia, se vuelve a revisar.
-5. La implementación y el verifier final siguen el flujo habitual. Una duda que requiere una decisión del dueño va por `ask`, no por el chat.
+5. La implementación y el verifier siguen el [reparto habitual](../issue-worker/roles.md). Una duda del worker va al Captain por el canal directo, no por el chat.

@@ -1,7 +1,7 @@
 {
   "name": "rstack",
   "version": "1.5.1",
-  "description": "pstack de poteto y el flujo de issues de ram4-dev: dimensionar y partir en issues con un solo dueño por cambio acoplado, verificación formal antes del TDD, y un worker que resuelve cada issue con poteto-mode y un review adversarial con Opus que un hook hace obligatorio.",
+  "description": "pstack de poteto y el flujo de issues de ram4-dev: un Captain que parte el trabajo en issues, los despacha y los hace verificar; un worker que resuelve cada uno con poteto-mode, con verificación formal antes del TDD; y un review adversarial independiente antes de cada merge.",
   "author": {
     "name": "ram4-dev"
   },

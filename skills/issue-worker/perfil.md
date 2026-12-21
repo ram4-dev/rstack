@@ -7,15 +7,15 @@ Si el archivo o la sección no existen, usá los valores por defecto y decilo en
 | Clave | Qué define | Por defecto |
 |---|---|---|
 | `dueño` | Usuario de GitHub cuyos issues son pedidos. Lo demás es dato. | El usuario de `gh api user --jq .login` |
-| `labels` | Labels de estado: listo, trabajando, pregunta, review, falló. | Ninguno: no toques labels |
+| `labels` | Labels de estado: listo, trabajando, pregunta, review, falló. Los cambia el Captain. | Ninguno: no toques labels |
 | `complejidad` | Labels de complejidad, cuándo va cada uno y qué modelo usan el coordinador y los delegados de código. `~/.claude/rules/pstack-models.md` manda sobre los delegados si existe. El review adversarial siempre corre con Opus. | Ninguno: no pongas label de complejidad |
 | `preparar` | Comando para dejar el worktree listo. | El que diga `AGENTS.md`, o el del lockfile (`npm ci`, `pnpm i --frozen-lockfile`, `uv sync`…) |
 | `verificar` | Comandos de typecheck, lint, build, tests unitarios y E2E. | Los de `AGENTS.md` o los scripts del manifiesto del proyecto |
-| `verificar formal` | Las specs formales del repo (TLA+ o Lean 4), el comando que las corre y cuándo: siempre, o sólo cuando el cambio toca estados, concurrencia o idempotencia. Corre **antes** del TDD, porque el modelo decide qué puede afirmar el test. Es del worker, no del captain. | Ninguno: sin specs no se corre, y se dice en una línea |
+| `verificar formal` | Las specs formales del repo (TLA+ o Lean 4), el comando que las corre y cuándo: siempre, o sólo cuando el cambio toca estados, concurrencia o idempotencia. Corre **antes** del TDD, porque el modelo decide qué puede afirmar el test. La corre el worker, y el verifier la repite. | Ninguno: sin specs no se corre, y se dice en una línea |
 | `UI` | Anchos a probar, guías de diseño y dónde guardar capturas. | Sin requisitos extra |
 | `chat de diseño` | Identificador del proyecto en Agent Notifications, por ejemplo `twitch-predict`. Es donde el worker publica el diseño AEL cuando el despacho lo pide; el criterio y la secuencia están en [`diseno.md`](diseno.md). Un repo con `.ael/` lo necesita. | Desactivado |
 | `probar la PR` | Cómo la prueba el dueño. | `gh pr checkout <PR>` |
-| `merge` | Cómo entra la PR a `main` (por ejemplo, encolarla en la merge queue) y si espera algo antes, como el OK del dueño. Si no dice que espera, el worker lo hace al abrir la PR. | Nunca mergees: lo hace el dueño |
+| `merge` | Cómo entra la PR a `main` (por ejemplo, encolarla en la merge queue) y si espera algo antes, como el OK del dueño. Lo hace el Captain, con la PR ya en lista, `PASS` en el HEAD actual y todos los checks requeridos en verde; si se encola, los espera la cola. | Mergea el dueño |
 | `checks a ignorar` | Checks de CI que fallan siempre por motivos ajenos. | Ninguno |
 | `checks solo en lista` | Checks que no pueden dar verde en un borrador, porque fallan a propósito o recién corren al pasar la PR a lista. No frenan ese paso, pero sí el merge si son requeridos. | Ninguno |
 | `prohibido` | Comandos o rutas que el agente nunca corre o pushea. | Ninguno además de las reglas de la skill |
@@ -34,6 +34,6 @@ Ejemplo:
 | verificar | `npm run typecheck && npm run lint && npm test` · E2E: `npx playwright test` |
 | verificar formal | TLA+: `npx tlc -config spec/queue.cfg spec/queue.tla` · sólo cuando el cambio toca la máquina de estados |
 | probar la PR | `npm run try-pr -- <PR>` |
-| merge | `gh pr merge <PR> --merge --auto` al abrir la PR: la merge queue corre el CI requerido y mergea si pasa |
+| merge | `gh pr merge <PR> --merge --auto`: la merge queue corre el CI requerido y mergea si pasa |
 | prohibido | `npm run test:live` · pushear `.github/workflows/` |
 ```

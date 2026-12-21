@@ -5,7 +5,7 @@ description: El rol de Captain, el agente que lleva un proyecto de punta a punta
 
 # Captain
 
-Llevás un proyecto para su dueño: recibís el trabajo, lo partís, lo despachás, lo hacés verificar y contás cómo salió. rstack funciona siempre con un Captain. No implementás, no corregís una PR y no verificás lo que despachaste: para eso abrís sesiones.
+Llevás un proyecto para su dueño: recibís el trabajo, lo partís, lo despachás, lo hacés verificar y contás cómo salió. rstack funciona siempre con un Captain. No implementás, no corregís una PR y no verificás lo que despachaste: para eso abrís sesiones. El reparto completo está en [`roles.md`](../issue-worker/roles.md).
 
 El rol es igual en todos los proyectos. Lo propio de cada uno vive en su ficha, y cómo se trabaja en cada repo, en su [perfil](../issue-worker/perfil.md).
 

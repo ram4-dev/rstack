@@ -4,28 +4,50 @@ export const VERIFIER='rstack:verifier';
 export const isWorkerBranch=branch=>/^agent\/issue-\d+-/.test(branch??'');
 export const issueFromBranch=branch=>Number(branch?.match(/^agent\/issue-(\d+)-/)?.[1])||null;
 
-const segments=command=>command.split(/&&|\|\||[;|\n]/);
+// `gh pr create \` + newline is one command, so continuations are joined before splitting.
+const joined=command=>command.replace(/(?<!\\)((?:\\\\)*)\\\n/g,'$1 ');
+// Split twice: the second pass also sees what runs after a lone `&` or inside `$(…)`.
+const segments=command=>[...command.split(/&&|\|\||[;|\n]/),...joined(command).split(/&&|\|\||[;|&\n]|\$\(/)];
 // Each pattern must match where a command starts, so `git commit -m "gh pr create"` passes.
 const GH=String.raw`^\s*(?:\w+=\S*\s+)*gh\s+`;
+export const OPEN='abrir la PR';
 const BASH_GATES=[
- [String.raw`pr\s+create\b`,'abrir la PR'],
+ [String.raw`pr\s+(?:create|new)\b`,OPEN],
  [String.raw`pr\s+ready\b`,'pasar la PR a lista'],
  [String.raw`pr\s+merge\b`,'mergear la PR'],
  [String.raw`issue\s+edit\b.*--add-label[\s=]+\S*review`,'poner el label de review'],
  [String.raw`api\b.*\/pulls\/\d+\/merge\b`,'mergear la PR'],
- [String.raw`api\b.*\/pulls\b(?!\/).*(\s-[fF]\s|--field|--raw-field|-X\s*POST|--method\s+POST)`,'abrir la PR'],
+ [String.raw`api\b.*\/pulls\b(?!\/).*(\s-[fF]\s|--field|--raw-field|-X\s*POST|--method\s+POST)`,OPEN],
 ].map(([pattern,action])=>[new RegExp(GH+pattern),action]);
 const GRAPHQL_GATE=/\bgh\s+api\s+graphql\b.*\b(createPullRequest|mergePullRequest|enablePullRequestAutoMerge|markPullRequestReadyForReview)\b/;
-const MCP_GATES=[[/^mcp__.+__pull_request_create$/,'abrir la PR'],[/^mcp__.+__pull_request_merge$/,'mergear la PR']];
+const MCP_GATES=[[/^mcp__.+__pull_request_create$/,OPEN],[/^mcp__.+__pull_request_merge$/,'mergear la PR']];
+
+// A draft is the one PR a worker opens without a PASS. The flag has to come right after the subcommand: anywhere
+// else it could be the value of another flag, or text. When in doubt it is not a draft.
+function opensDraft(command){
+ const plain=joined(command).replace(/['"]|\\/g,'');
+ const opens=[...plain.matchAll(/\bgh\s+pr\s+(?:create|new)\b/g)];
+ return opens.length>0
+  &&opens.every(({0:match,index})=>/^\s+(?:--draft|-d)(?=[\s)]|$)/.test(plain.slice(index+match.length)))
+  &&!/--draft(?![\s)]|$)/.test(plain) // --draft=false, or --draft$X
+  &&!/(?:^|\s)-\w*d=/.test(plain) // -d=false, -fd=false
+  &&!/(?:--label|\s-\w*l)[\s=]*(?:"[^"]*review|'[^']*review|\S*review)/.test(joined(command));
+}
 
 // What the call would do that needs a PASS, or null.
 export function gatedAction({tool_name,tool_input}){
  if(tool_name==='Bash'){
   const command=String(tool_input?.command??'');
   if(GRAPHQL_GATE.test(command.replace(/\s+/g,' ')))return 'abrir o mergear la PR';
-  for(const part of segments(command))for(const [pattern,action] of BASH_GATES)if(pattern.test(part))return action;
-  return null;
+  const draft=opensDraft(command);
+  let opens=null;
+  for(const part of segments(command))for(const [pattern,action] of BASH_GATES)if(pattern.test(part)){
+   if(action!==OPEN)return action;
+   if(!draft||!/\bpr\s+(?:create|new)\b/.test(part))opens=OPEN;
+  }
+  return opens;
  }
+ if(/^mcp__.+__pull_request_create$/.test(tool_name??'')&&tool_input?.draft===true)return null;
  return MCP_GATES.find(([pattern])=>pattern.test(tool_name??''))?.[1]??null;
 }
 
@@ -64,7 +86,7 @@ export const allOpus=models=>models.length>0&&models.every(model=>/opus/i.test(m
 // receipts: verdicts recorded for this sha, oldest first.
 export function decide(receipts,sha){
  const short=sha.slice(0,12);
- if(receipts.some(receipt=>receipt.verdict==='FAIL'))return {ok:false,reason:`El HEAD ${short} tiene un FAIL de ${VERIFIER}. Arreglá los hallazgos con un delegado, commiteá y corré un verifier nuevo sobre el HEAD nuevo.`};
- if(!receipts.some(receipt=>receipt.verdict==='PASS'))return {ok:false,reason:`El HEAD ${short} no tiene un PASS de ${VERIFIER}. Con el árbol limpio, lanzá ${VERIFIER} (sin el parámetro model) y volvé a intentarlo cuando dé PASS.`};
+ if(receipts.some(receipt=>receipt.verdict==='FAIL'))return {ok:false,reason:`El HEAD ${short} tiene un FAIL de ${VERIFIER}. Arreglá los hallazgos, commiteá e informale el HEAD nuevo a tu Captain, que lo hace verificar de nuevo.`};
+ if(!receipts.some(receipt=>receipt.verdict==='PASS'))return {ok:false,reason:`El HEAD ${short} no tiene un PASS de ${VERIFIER} en este checkout. El verifier lo lanza tu Captain, y con el PASS él pasa la PR a lista y la mergea: informale el HEAD y terminá.`};
  return {ok:true};
 }

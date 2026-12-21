@@ -21,6 +21,54 @@ test('gates every way of opening, readying or merging a PR', ()=>{
  assert.ok(gatedAction({tool_name:'mcp__t3-code__pull_request_merge',tool_input:{}}));
 });
 
+test('a draft is the only PR that opens without a PASS', ()=>{
+ for(const command of [
+  'gh pr create --draft',
+  'gh pr create -d --fill',
+  'gh pr new --draft --fill',
+  'git push -u origin HEAD && gh pr create --draft --base main --title x --body-file b.md',
+  'GH_TOKEN=x gh pr create --draft --title "docs: explica el draft"',
+  'url=$(gh pr create --draft)',
+  'gh pr create \\\n  --draft \\\n  --title x',
+  'gh pr create --draft --title x --body "$(cat <<\'EOF\'\n## Why\nCloses #1\nEOF\n)"',
+ ])assert.equal(gatedAction(bash(command)),null,command);
+ assert.equal(gatedAction({tool_name:'mcp__t3-code__pull_request_create',tool_input:{draft:true}}),null);
+});
+
+test('a PR that only looks like a draft stays gated', ()=>{
+ for(const command of [
+  'gh pr create --title --draft',
+  'gh pr create --title "x --draft"',
+  'gh pr create --body x # --draft',
+  'gh pr create --fill\n# --draft',
+  'gh pr create --title "gh pr create --draft"',
+  'gh pr create --draft=false',
+  'gh pr create --draft --draft=false',
+  'gh pr create --draft "--draft=false"',
+  'gh pr create --draft --dra""ft=false',
+  'gh pr create --draft \\\n --draft=false',
+  'gh pr create --draft --draft$NO',
+  'gh pr create -d -d=false',
+  'gh pr create -d -fd=false',
+  'gh pr create --draft --label agent:review',
+  'gh pr create --draft -l "bug,agent:review"',
+  'gh pr create --draft --label "needs qa, agent:review"',
+  'gh pr create --drafty',
+  'gh pr new --fill',
+  'url=$(gh pr create --fill)',
+  'gh api repos/o/r/pulls -f title=x -f head=b -f base=main -F draft=true',
+  'gh api graphql -f query=\'mutation { createPullRequest(input:{draft:true}) { clientMutationId } }\'',
+ ])assert.ok(gatedAction(bash(command)),command);
+ for(const draft of [false,'true',undefined])assert.ok(gatedAction({tool_name:'mcp__t3-code__pull_request_create',tool_input:{draft}}),String(draft));
+});
+
+test('a draft does not carry another action with it', ()=>{
+ for(const next of ['gh pr ready','gh pr ready 7','gh pr merge 7 --auto','gh issue edit 1 --add-label agent:review','gh pr create --fill','gh api -X PUT repos/o/r/pulls/7/merge'])
+  for(const glue of [' && ',' ; ',' || ',' | ',' & ','\n','\\\\\n'])for(const command of [`gh pr create --draft${glue}${next}`,`${next}${glue}gh pr create --draft`])assert.ok(gatedAction(bash(command)),command);
+ assert.ok(gatedAction(bash('gh pr create --draft --title "$(gh pr merge 7)"')));
+ assert.ok(gatedAction(bash('gh pr ready 7 --undo')));
+});
+
 test('lets ordinary work through', ()=>{
  for(const command of [
   'gh pr view 7 --json state',
@@ -30,6 +78,7 @@ test('lets ordinary work through', ()=>{
   'gh api repos/o/r/pulls/7/comments -f body=hola',
   'git commit -m "gh pr create later"',
   'npm test',
+  'npm test 2>&1 | tail -5',
  ])assert.equal(gatedAction(bash(command)),null,command);
  assert.equal(gatedAction({tool_name:'mcp__t3-code__pull_request_update',tool_input:{}}),null);
 });
@@ -74,7 +123,7 @@ test('a HEAD needs a PASS and no FAIL', ()=>{
  assert.equal(decide([{verdict:'FAIL'},{verdict:'PASS'}],SHA).ok,false);
 });
 
-test('recognizes the factory branches', ()=>{
+test('recognizes the worker branches', ()=>{
  assert.equal(isWorkerBranch('agent/issue-12-intake-u82o'),true);
  assert.equal(isWorkerBranch('main'),false);
  assert.equal(issueFromBranch('agent/issue-12-intake-u82o'),12);

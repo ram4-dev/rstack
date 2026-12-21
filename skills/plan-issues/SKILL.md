@@ -17,6 +17,8 @@ Si una duda se resuelve corriendo algo en pocos minutos (si el bug ya pasa en la
 
 ## 2. Decidir
 
+**Si sos Captain**, siempre issues: vos no implementás.
+
 **En esta sesión** si se cumple todo: un solo módulo, unos 5 archivos o menos, sin migración, sin tocar las áreas de `riesgo alto` del perfil, y sin decisiones de diseño abiertas.
 
 Para hacerlo en la sesión, seguí el playbook que corresponda de `poteto-mode` (`playbooks/feature.md` o `playbooks/bug-fix.md`): leelo del archivo.
@@ -80,7 +82,7 @@ Rutas que le pertenecen a este issue y el estado del que es dueño. Lo que no de
 Enlaces, archivo:línea, decisiones que el usuario ya tomó.
 ```
 
-Las dependencias no van en el cuerpo: se cargan como relación nativa de GitHub, que es lo que lee el dispatcher y lo que muestra la interfaz.
+Las dependencias no van en el cuerpo: se cargan como relación nativa de GitHub, que es lo que lee el Captain al despachar y lo que muestra la interfaz.
 
 1. `gh issue create --title "..." --body-file <archivo>`, más `--label` con la complejidad. Todavía sin el label de listo.
 2. Por cada dependencia, la relación *blocked by* (`issue_id` es el id interno del issue que bloquea, no su número):
@@ -92,7 +94,7 @@ Las dependencias no van en el cuerpo: se cargan como relación nativa de GitHub,
 
    Para un issue de otro repo, usá el id de ese issue: la relación cruza repos.
 3. Verificá que quedaron todas: `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -q '.[].number'`.
-4. Recién entonces el label de listo del perfil, si lo define. Al revés, el dispatcher podría arrancar un issue antes de que exista su bloqueo.
+4. Recién entonces el label de listo del perfil, si lo define. Al revés, el Captain podría arrancar un issue antes de que exista su bloqueo.
 
 **Si el repo es público** (`gh repo view --json visibility`): nada de secretos, datos de usuarios, IPs ni detalles explotables de una vulnerabilidad abierta. Un problema de seguridad explotable se resuelve en la sesión, no en un issue.
 
@@ -100,4 +102,4 @@ El label de listo puede arrancar el trabajo enseguida. No lo pongas si el usuari
 
 ## 5. Informar
 
-Tabla con número enlazado, complejidad y dependencias, leídas de GitHub (no de tu plan). Debajo, los cuatro puntos del paso 3 y, con más de dos issues, el grafo de dependencias. Si los resuelven agentes, aclarale al usuario dónde le van a llegar las preguntas de producto (en T3 Code, el thread de cada issue, con el label de pregunta) y que cada PR llega con el veredicto de un review adversarial con Opus.
+Tabla con número enlazado, complejidad y dependencias, leídas de GitHub (no de tu plan). Debajo, los cuatro puntos del paso 3 y, con más de dos issues, el grafo de dependencias. Si los resuelven agentes, aclarale al usuario que las decisiones de producto se las va a preguntar el Captain, y que cada PR le llega verificada por un review adversarial independiente.

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Claude Code hook: no PR is opened, marked for review or merged from an issue-worker branch
-// unless rstack:verifier, running on Opus, returned PASS on the current HEAD.
+// Claude Code hook: from an issue-worker branch, a PR is only opened as a draft. Marking it for review or merging
+// it needs a PASS of rstack:verifier, running on Opus in this checkout, on the current HEAD.
 // Modes: pre (PreToolUse), record (SubagentStop), stop (Stop). Rules live in gate.mjs.
 import {execFileSync} from 'node:child_process';
 import {appendFileSync,mkdirSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {VERIFIER,allOpus,decide,gatedAction,isWorkerBranch,issueFromBranch,modelsFrom,parseVerdict,tampers,verifierModelViolation} from './gate.mjs';
+import {VERIFIER,allOpus,decide,gatedAction,isWorkerBranch,issueFromBranch,modelsFrom,parseVerdict,tampers,verifierModelViolation,OPEN} from './gate.mjs';
 import {aelAcceptance,decideAel} from './ael.mjs';
 import {verifyReceipt} from './spec-sign.mjs';
 
@@ -39,7 +39,9 @@ if(mode==='pre'){
   if(action&&active()){
    const sha=git('rev-parse','HEAD');
    const verdict=sha?decide(receipts(sha),sha):{ok:false,reason:'No pude leer el HEAD del repo.'};
-   if(!verdict.ok)deny(`No se puede ${action} todavía. ${verdict.reason}`);
+   if(!verdict.ok)deny(action===OPEN
+    ?'Desde una rama de issue la PR se abre en borrador: `gh pr create --draft …`, con --draft primero, sin negarlo después y sin label de review. En la herramienta de PR del agente, draft: true.'
+    :`No se puede ${action} todavía. ${verdict.reason}`);
   }
  }
 }
@@ -67,9 +69,12 @@ if(mode==='record'&&input.agent_type===VERIFIER){
 
 if(mode==='stop'&&!input.stop_hook_active&&active()){
  const sha=git('rev-parse','HEAD');
- if(sha&&!decide(receipts(sha),sha).ok&&gh('pr','view','--json','state','-q','.state')==='OPEN'){
+ // A draft may wait for its verifier in another session. An open PR that is not a draft may not.
+ const pr=()=>{try{return JSON.parse(gh('pr','view','--json','state,isDraft'))??{};}catch{return {};}};
+ const listed=({state,isDraft})=>state==='OPEN'&&isDraft!==true;
+ if(sha&&!decide(receipts(sha),sha).ok&&listed(pr())){
   const issue=issueFromBranch(git('rev-parse','--abbrev-ref','HEAD'));
   const labels=issue?gh('issue','view',String(issue),'--json','labels','-q','[.labels[].name]|join(",")')??'':'';
-  if(!/fail/i.test(labels))print({decision:'block',reason:`La PR de esta rama está abierta y ${decide(receipts(sha),sha).reason} Si no podés seguir, seguí el paso Bloqueo de rstack:issue-worker.`});
+  if(!/fail/i.test(labels))print({decision:'block',reason:`La PR de esta rama está abierta, no es un borrador, y ${decide(receipts(sha),sha).reason} Decile también que la PR tiene que volver a borrador.`});
  }
 }
