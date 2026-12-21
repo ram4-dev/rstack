@@ -51,16 +51,23 @@ rstack no conoce tus máquinas: las declarás vos, fuera del repo, en `~/.config
 
 | Clave | Qué define | Por defecto |
 |---|---|---|
-| `machines.<nombre>.roles` | `captain`, `worker`, `validation` (donde corre el verifier si no va en la sesión del worker). Una máquina puede tener varios | obligatorio |
-| `machines.<nombre>.maxSessions` | Cuántas sesiones de worker a la vez | sin límite |
-| `worker.minFreeRamGb`, `worker.minFreeDiskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker | sin mínimo |
+| `machines.<nombre>.roles` | Los roles que puede tomar, uno o varios (abajo) | obligatorio |
+| `machines.<nombre>.maxSessions` | Cuántas sesiones a la vez, sumando workers y verifiers | sin límite |
+| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | sin mínimo |
 | `verifier.separateMachine` | Si el verifier va en otra máquina que el worker | `false` |
-| `repos.<owner/nombre>` | Las únicas máquinas de workers y validación que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | todas, hasta `high` |
+| `repos.<owner/nombre>` | Las únicas máquinas `worker`, `verifier` y `validation` que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | todas, hasta `high` |
+
+Los roles:
+
+- `captain`: donde viven los Captains y su clave de diseño.
+- `worker`: las sesiones que toman un issue.
+- `verifier`: las sesiones que hacen el review adversarial, cuando no corre dentro de la del worker.
+- `validation`: una máquina con algo que las demás no tienen, como una pantalla, para probar de verdad. Si es su único rol, ahí no caen ni workers ni verifiers.
 
 ```sh
 node scripts/dispatch-config.mjs --check                                                  # valida y avisa
 node scripts/dispatch-config.mjs --role worker --repo acme/tienda --complexity medium     # candidatas, en JSON
-node scripts/dispatch-config.mjs --role validation --repo acme/tienda --complexity medium --worker taller
+node scripts/dispatch-config.mjs --role verifier --repo acme/tienda --complexity medium --worker taller
 ```
 
 El script dice qué máquinas pueden; el Captain mide la carga, elige una y abre la sesión. `factory/` no lee este archivo: despacha en la máquina donde corre, con [su propia config](factory/README.md#config).

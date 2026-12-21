@@ -1,13 +1,14 @@
 {
   "machines": {
     "faro": {"roles": ["captain"]},
-    "taller": {"roles": ["worker", "validation"], "maxSessions": 4},
-    "galpon": {"roles": ["worker"], "maxSessions": 2},
+    "taller": {"roles": ["worker", "verifier"], "maxSessions": 4},
+    "galpon": {"roles": ["worker", "verifier"], "maxSessions": 2},
+    "altillo": {"roles": ["worker"], "maxSessions": 1},
     "banco": {"roles": ["validation"]}
   },
-  "worker": {"minFreeRamGb": 4, "minFreeDiskGb": 20},
+  "minFree": {"ramGb": 4, "diskGb": 20},
   "verifier": {"separateMachine": true},
   "repos": {
-    "acme/tienda": {"taller": "high", "galpon": "low", "banco": "high"}
+    "acme/tienda": {"taller": "high", "galpon": "high", "altillo": "low", "banco": "high"}
   }
 }

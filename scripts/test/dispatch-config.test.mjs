@@ -36,19 +36,20 @@ test('an invalid config reports every problem at once, with its place', () => {
     machines: {
       'Con Espacio': {roles: ['worker']},
       faro: {roles: ['captain'], maxSessions: 2},
+      pantalla: {roles: ['validation'], maxSessions: 1},
       taller: {roles: ['obrero']},
       galpon: {roles: ['worker'], maxSession: 2},
       banco: {roles: ['worker'], maxSessions: 0},
     },
-    worker: {minFreeRamGb: '4'},
+    minFree: {ramGb: '4'},
     verifier: {separateMachine: 'si'},
     repos: {tienda: {}, 'acme/a': {nadie: 'high'}, 'acme/b': {faro: 'high'}, 'acme/c': {galpon: 'enorme'}, 'Acme/C': {galpon: 'low'}},
   }), error => {
     for (const expected of [
-      /machines\.Con Espacio: el nombre/, /faro\.maxSessions: solo aplica al rol worker/, /taller\.roles: tiene que ser una lista/,
-      /no conozco la clave "maxSession"/, /banco\.maxSessions: tiene que ser un entero/, /worker\.minFreeRamGb/, /verifier\.separateMachine/,
+      /machines\.Con Espacio: el nombre/, /faro\.maxSessions: solo aplica a los roles worker y verifier/, /pantalla\.maxSessions: solo aplica/, /taller\.roles: tiene que ser una lista/,
+      /no conozco la clave "maxSession"/, /banco\.maxSessions: tiene que ser un entero/, /minFree\.ramGb/, /verifier\.separateMachine/,
       /repos\.tienda: el repo va como owner\/nombre/, /repos\.tienda: tiene que nombrar al menos una/, /"nadie" no está en machines/,
-      /"faro" no es worker ni validation/, /acme\/c\.galpon: la complejidad máxima/, /repos\.Acme\/C: está repetido/,
+      /"faro" solo es captain/, /acme\/c\.galpon: la complejidad máxima/, /repos\.Acme\/C: está repetido/,
     ]) assert.match(error.message, expected);
     return true;
   });
@@ -64,31 +65,62 @@ test('a repo without an exception uses every worker machine', () => {
   assert.deepEqual(candidates(example, {role: 'worker', repo: 'acme/otro', complexity: 'high'}), [
     {name: 'taller', maxSessions: 4, maxComplexity: 'high'},
     {name: 'galpon', maxSessions: 2, maxComplexity: 'high'},
+    {name: 'altillo', maxSessions: 1, maxComplexity: 'high'},
   ]);
 });
 
 test('a repo exception limits machines and complexity, ignoring the case of the repo', () => {
-  assert.deepEqual(names(example, {role: 'worker', repo: 'acme/tienda', complexity: 'low'}), ['taller', 'galpon']);
-  assert.deepEqual(names(example, {role: 'worker', repo: 'Acme/Tienda', complexity: 'medium'}), ['taller']);
+  assert.deepEqual(names(example, {role: 'worker', repo: 'acme/tienda', complexity: 'low'}), ['taller', 'galpon', 'altillo']);
+  assert.deepEqual(names(example, {role: 'worker', repo: 'Acme/Tienda', complexity: 'medium'}), ['taller', 'galpon']);
   const only = parse({machines: {uno: {roles: ['worker']}, dos: {roles: ['worker']}}, repos: {'acme/tienda': {dos: 'medium'}}});
   assert.deepEqual(names(only, {role: 'worker', repo: 'acme/tienda'}), ['dos']);
   assert.deepEqual(names(only, {role: 'worker', repo: 'acme/tienda', complexity: 'high'}), []);
 });
 
 test('the verifier skips the worker machine only when the config asks for it', () => {
-  assert.deepEqual(names(example, {role: 'validation', worker: 'taller'}), ['banco']);
-  assert.deepEqual(names(example, {role: 'validation', worker: 'galpon'}), ['taller', 'banco']);
-  assert.throws(() => candidates(example, {role: 'validation'}), /decí en cuál corrió el worker/);
-  const same = parse({machines: {sola: {roles: ['worker', 'validation']}}});
-  assert.deepEqual(names(same, {role: 'validation', worker: 'sola'}), ['sola']);
-  assert.deepEqual(names(same, {role: 'validation'}), ['sola']);
+  assert.deepEqual(candidates(example, {role: 'verifier', worker: 'taller'}), [{name: 'galpon', maxSessions: 2, maxComplexity: 'high'}]);
+  assert.deepEqual(names(example, {role: 'verifier', worker: 'altillo'}), ['taller', 'galpon']);
+  assert.throws(() => candidates(example, {role: 'verifier'}), /decí en cuál corrió el worker/);
+  const same = parse({machines: {sola: {roles: ['worker', 'verifier'], maxSessions: 1}}});
+  assert.deepEqual(names(same, {role: 'verifier', worker: 'sola'}), ['sola']);
+  assert.deepEqual(names(same, {role: 'verifier'}), ['sola']);
+});
+
+test('a repo exception limits the verifier too', () => {
+  const config = parse({
+    machines: {uno: {roles: ['worker']}, dos: {roles: ['verifier'], maxSessions: 1}, tres: {roles: ['verifier']}, cuatro: {roles: ['verifier']}},
+    repos: {'acme/tienda': {uno: 'high', dos: 'medium', tres: 'high'}},
+  });
+  assert.deepEqual(names(config, {role: 'verifier', repo: 'acme/tienda', complexity: 'medium'}), ['dos', 'tres']);
+  assert.deepEqual(names(config, {role: 'verifier', repo: 'acme/tienda', complexity: 'high'}), ['tres']);
+});
+
+test('a validation-only machine never takes a worker or a verifier', () => {
+  for (const separateMachine of [true, false]) {
+    const config = parse({
+      machines: {obrador: {roles: ['worker']}, pantalla: {roles: ['validation']}, vidriera: {roles: ['validation']}},
+      verifier: {separateMachine},
+      repos: {'acme/tienda': {obrador: 'high', pantalla: 'high'}},
+    });
+    for (const repo of [undefined, 'acme/tienda', 'acme/otro']) {
+      for (const complexity of [undefined, 'low', 'medium', 'high']) {
+        assert.deepEqual(names(config, {role: 'worker', repo, complexity}), ['obrador']);
+        assert.deepEqual(names(config, {role: 'verifier', repo, complexity, worker: 'obrador'}), []);
+      }
+    }
+    // Se elige sin decir dónde corrió el worker: separateMachine no la toca.
+    assert.deepEqual(candidates(config, {role: 'validation', repo: 'acme/tienda'}), [{name: 'pantalla', maxComplexity: 'high'}]);
+    assert.throws(() => candidates(config, {role: 'validation', worker: 'obrador'}), /solo se usa/);
+    // Y no cuenta como «otra máquina» para el verifier.
+    assert.equal(warnings(config).length, separateMachine ? 2 : 0);
+  }
 });
 
 test('a query with a typo fails instead of skipping a limit', () => {
   assert.throws(() => candidates(example, {role: 'obrero'}), /El rol es/);
   assert.throws(() => candidates(example, {role: 'worker', repo: 'tienda'}), /owner\/nombre/);
   assert.throws(() => candidates(example, {role: 'worker', complexity: 'enorme'}), /La complejidad es/);
-  assert.throws(() => candidates(example, {role: 'validation', worker: 'faro'}), /no es una máquina worker/);
+  assert.throws(() => candidates(example, {role: 'verifier', worker: 'faro'}), /no es una máquina worker/);
   assert.throws(() => candidates(example, {role: 'worker', worker: 'taller'}), /solo se usa/);
 });
 
@@ -98,7 +130,7 @@ test('warnings cover a shared captain and worker machine, and a verifier with no
   assert.match(shared, /sola es captain y worker: .*clave privada de diseño/);
   assert.deepEqual(rest, []);
   const stuck = parse({
-    machines: {uno: {roles: ['worker', 'validation']}, dos: {roles: ['worker', 'validation']}},
+    machines: {uno: {roles: ['worker', 'verifier']}, dos: {roles: ['worker', 'verifier']}},
     verifier: {separateMachine: true},
     repos: {'acme/tienda': {uno: 'high', dos: 'low'}},
   });
@@ -110,12 +142,18 @@ test('the CLI validates and prints candidates as JSON', () => {
   const env = {RSTACK_DISPATCH: EXAMPLE};
   const check = cli(env, '--check');
   assert.equal(check.status, 0, check.stderr);
-  assert.match(check.stdout, /^ok .*4 máquina/);
+  assert.match(check.stdout, /^ok .*5 máquina/);
   const query = cli(env, '--role', 'worker', '--repo', 'acme/tienda', '--complexity', 'medium');
   assert.deepEqual(JSON.parse(query.stdout), {
-    role: 'worker', repo: 'acme/tienda', complexity: 'medium', minFreeRamGb: 4, minFreeDiskGb: 20,
-    machines: [{name: 'taller', maxSessions: 4, maxComplexity: 'high'}],
+    role: 'worker', repo: 'acme/tienda', complexity: 'medium', minFree: {ramGb: 4, diskGb: 20},
+    machines: [{name: 'taller', maxSessions: 4, maxComplexity: 'high'}, {name: 'galpon', maxSessions: 2, maxComplexity: 'high'}],
   });
+  const verifier = cli(env, '--role', 'verifier', '--worker', 'taller');
+  assert.deepEqual(JSON.parse(verifier.stdout), {
+    role: 'verifier', worker: 'taller', minFree: {ramGb: 4, diskGb: 20},
+    machines: [{name: 'galpon', maxSessions: 2, maxComplexity: 'high'}],
+  });
+  assert.deepEqual(JSON.parse(cli(env, '--role', 'validation').stdout), {role: 'validation', machines: [{name: 'banco', maxComplexity: 'high'}]});
   assert.equal(cli(env).status, 2);
   assert.equal(cli(env, '--role', 'obrero').status, 2);
   const absent = cli({HOME: home()}, '--check');

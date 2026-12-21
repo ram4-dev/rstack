@@ -5,7 +5,7 @@
 //
 //   node scripts/dispatch-config.mjs --check
 //   node scripts/dispatch-config.mjs --role worker --repo acme/tienda --complexity medium
-//   node scripts/dispatch-config.mjs --role validation --repo acme/tienda --worker taller
+//   node scripts/dispatch-config.mjs --role verifier --repo acme/tienda --worker taller
 //
 // Solo dice qué máquinas pueden. No mide carga, no abre sesiones y no usa la red: eso lo hace quien
 // despacha. Sale 1 si la config falta o está mal, y 2 si está mal el comando.
@@ -15,7 +15,9 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 
-export const ROLES = ['captain', 'worker', 'validation'];
+export const ROLES = ['captain', 'worker', 'verifier', 'validation'];
+// Los roles que abren sesiones de agente: comparten el tope y los mínimos de la máquina.
+const SESSIONS = ['worker', 'verifier'];
 export const COMPLEXITIES = ['low', 'medium', 'high'];
 const MACHINE = /^[a-z0-9][a-z0-9-]*$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -71,7 +73,7 @@ export function parseConfig(text) {
     return value;
   };
 
-  const root = object(raw, 'config', ['machines', 'worker', 'verifier', 'repos']);
+  const root = object(raw, 'config', ['machines', 'minFree', 'verifier', 'repos']);
   const machines = Object.entries(object(root.machines, 'machines')).map(([name, value]) => {
     const where = `machines.${name}`;
     const {roles, maxSessions} = object(value, where, ['roles', 'maxSessions']);
@@ -81,15 +83,14 @@ export function parseConfig(text) {
     const machine = {name, roles: valid ? roles : [], maxSessions: maxSessions ?? null};
     if (maxSessions !== undefined) {
       if (!Number.isInteger(maxSessions) || maxSessions < 1) problems.push(`${where}.maxSessions: tiene que ser un entero mayor a 0`);
-      if (valid && !roles.includes('worker')) problems.push(`${where}.maxSessions: solo aplica al rol worker`);
+      if (valid && !roles.some(role => SESSIONS.includes(role))) problems.push(`${where}.maxSessions: solo aplica a los roles ${SESSIONS.join(' y ')}`);
     }
     return machine;
   });
   if (isObject(root.machines) && !machines.length) problems.push('machines: tiene que haber al menos una');
 
-  const worker = object(root.worker ?? {}, 'worker', ['minFreeRamGb', 'minFreeDiskGb']);
-  const minFreeRamGb = number(worker.minFreeRamGb, 'worker.minFreeRamGb');
-  const minFreeDiskGb = number(worker.minFreeDiskGb, 'worker.minFreeDiskGb');
+  const {ramGb, diskGb} = object(root.minFree ?? {}, 'minFree', ['ramGb', 'diskGb']);
+  const minFree = {ramGb: number(ramGb, 'minFree.ramGb'), diskGb: number(diskGb, 'minFree.diskGb')};
   const {separateMachine = false} = object(root.verifier ?? {}, 'verifier', ['separateMachine']);
   if (typeof separateMachine !== 'boolean') problems.push('verifier.separateMachine: tiene que ser true o false');
 
@@ -104,14 +105,14 @@ export function parseConfig(text) {
     for (const [name, limit] of limits) {
       const machine = machines.find(one => one.name === name);
       if (!machine) problems.push(`${where}: la máquina "${name}" no está en machines`);
-      else if (machine.roles.length && machine.roles.every(role => role === 'captain')) problems.push(`${where}: "${name}" no es worker ni validation`);
+      else if (machine.roles.length && machine.roles.every(role => role === 'captain')) problems.push(`${where}: "${name}" solo es captain, y los Captains no se reparten por repo`);
       if (!COMPLEXITIES.includes(limit)) problems.push(`${where}.${name}: la complejidad máxima es ${COMPLEXITIES.join(', ')}`);
     }
     repos.set(repo.toLowerCase(), limits);
   }
 
   if (problems.length) throw new Error(problems.map(problem => `  - ${problem}`).join('\n'));
-  return {machines, minFreeRamGb, minFreeDiskGb, separateMachine, repos};
+  return {machines, minFree, separateMachine, repos};
 }
 
 // Las máquinas que pueden tomar un rol, en el orden de la config. Un repo sin excepción puede usar
@@ -120,18 +121,18 @@ export function candidates(config, {role, repo, complexity, worker} = {}) {
   if (!ROLES.includes(role)) throw new Error(`El rol es ${ROLES.join(', ')}.`);
   if (repo !== undefined && !REPO.test(repo)) throw new Error('El repo va como owner/nombre.');
   if (complexity !== undefined && !COMPLEXITIES.includes(complexity)) throw new Error(`La complejidad es ${COMPLEXITIES.join(', ')}.`);
-  if (worker !== undefined && role !== 'validation') throw new Error('La máquina del worker solo se usa para elegir la de validation.');
+  if (worker !== undefined && role !== 'verifier') throw new Error('La máquina del worker solo se usa para elegir la del verifier.');
   if (worker !== undefined && !byRole(config, 'worker').some(machine => machine.name === worker)) throw new Error(`"${worker}" no es una máquina worker de la config.`);
-  if (role === 'validation' && config.separateMachine && worker === undefined) throw new Error('El verifier va en otra máquina que el worker: decí en cuál corrió el worker.');
+  if (role === 'verifier' && config.separateMachine && worker === undefined) throw new Error('El verifier va en otra máquina que el worker: decí en cuál corrió el worker.');
 
   const limits = role === 'captain' ? undefined : config.repos.get(repo?.toLowerCase());
   return byRole(config, role)
     .filter(machine => !limits || limits.has(machine.name))
     .filter(machine => !limits || !complexity || COMPLEXITIES.indexOf(complexity) <= COMPLEXITIES.indexOf(limits.get(machine.name)))
-    .filter(machine => !(role === 'validation' && config.separateMachine && machine.name === worker))
+    .filter(machine => !(role === 'verifier' && config.separateMachine && machine.name === worker))
     .map(({name, maxSessions}) => ({
       name,
-      ...(role === 'worker' ? {maxSessions} : {}),
+      ...(SESSIONS.includes(role) ? {maxSessions} : {}),
       ...(role === 'captain' ? {} : {maxComplexity: limits?.get(name) ?? 'high'}),
     }));
 }
@@ -144,8 +145,8 @@ export function warnings(config) {
   if (config.separateMachine) {
     for (const repo of [undefined, ...config.repos.keys()]) {
       for (const {name, maxComplexity} of candidates(config, {role: 'worker', repo})) {
-        if (!candidates(config, {role: 'validation', repo, complexity: maxComplexity, worker: name}).length)
-          out.push(`${repo ?? 'repos sin excepción'}: si el worker corre en ${name} con complejidad ${maxComplexity}, no queda otra máquina validation para el verifier.`);
+        if (!candidates(config, {role: 'verifier', repo, complexity: maxComplexity, worker: name}).length)
+          out.push(`${repo ?? 'repos sin excepción'}: si el worker corre en ${name} con complejidad ${maxComplexity}, no queda otra máquina para el verifier.`);
       }
     }
   }
@@ -188,8 +189,7 @@ function main() {
   } catch (error) {
     exit(2, error.message);
   }
-  const {minFreeRamGb, minFreeDiskGb} = config;
-  console.log(JSON.stringify({role, repo, complexity, worker, ...(role === 'worker' ? {minFreeRamGb, minFreeDiskGb} : {}), machines}, null, 2));
+  console.log(JSON.stringify({role, repo, complexity, worker, ...(SESSIONS.includes(role) ? {minFree: config.minFree} : {}), machines}, null, 2));
 }
 
 function exit(code, message) {
