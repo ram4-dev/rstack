@@ -139,9 +139,10 @@ export function candidates(config, {role, repo, complexity, worker} = {}) {
 
 // Lo que es válido pero conviene saber antes de despachar.
 export function warnings(config) {
-  const out = byRole(config, 'worker')
-    .filter(machine => machine.roles.includes('captain'))
-    .map(({name}) => `${name} es captain y worker: un worker podría alcanzar la clave privada de diseño y firmar su propio spec. Si podés, separalos.`);
+  const out = byRole(config, 'captain')
+    .map(({name, roles}) => ({name, shared: SESSIONS.filter(role => roles.includes(role))}))
+    .filter(({shared}) => shared.length)
+    .map(({name, shared}) => `${name} es captain y también ${shared.join(' y ')}: esas sesiones podrían alcanzar la clave privada de diseño y firmar un spec. Si podés, separalos.`);
   if (config.separateMachine) {
     for (const repo of [undefined, ...config.repos.keys()]) {
       for (const {name, maxComplexity} of candidates(config, {role: 'worker', repo})) {

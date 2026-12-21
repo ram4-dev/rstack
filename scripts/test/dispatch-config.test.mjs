@@ -124,11 +124,15 @@ test('a query with a typo fails instead of skipping a limit', () => {
   assert.throws(() => candidates(example, {role: 'worker', worker: 'taller'}), /solo se usa/);
 });
 
-test('warnings cover a shared captain and worker machine, and a verifier with nowhere to go', () => {
+test('warnings cover a captain machine shared with agent sessions, and a verifier with nowhere to go', () => {
   assert.deepEqual(warnings(example), []);
-  const [shared, ...rest] = warnings(parse({machines: {sola: {roles: ['captain', 'worker']}}}));
-  assert.match(shared, /sola es captain y worker: .*clave privada de diseño/);
-  assert.deepEqual(rest, []);
+  for (const roles of [['worker'], ['verifier'], ['worker', 'verifier']]) {
+    const [shared, ...rest] = warnings(parse({machines: {sola: {roles: ['captain', ...roles]}}}));
+    assert.ok(shared.startsWith(`sola es captain y también ${roles.join(' y ')}: `), shared);
+    assert.match(shared, /clave privada de diseño/);
+    assert.deepEqual(rest, []);
+  }
+  assert.deepEqual(warnings(parse({machines: {sola: {roles: ['captain', 'validation']}}})), []);
   const stuck = parse({
     machines: {uno: {roles: ['worker', 'verifier']}, dos: {roles: ['worker', 'verifier']}},
     verifier: {separateMachine: true},
@@ -164,5 +168,5 @@ test('the CLI validates and prints candidates as JSON', () => {
   writeFileSync(shared, '{"machines": {"sola": {"roles": ["captain", "worker"]}}}');
   const warned = cli({RSTACK_DISPATCH: shared}, '--check');
   assert.equal(warned.status, 0);
-  assert.match(warned.stderr, /^aviso sola es captain y worker/);
+  assert.match(warned.stderr, /^aviso sola es captain y también worker/);
 });
