@@ -9,7 +9,7 @@ Trae **las reglas del flujo** en el formato nativo de cada herramienta (`~/.clau
 No trae:
 
 - las skills de Claude Code: las pone el plugin `rstack@rstack`, y copiarlas acá las haría aparecer dos veces;
-- `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` ni `factory/`: son del captain, que vive en [su propia máquina](../README.md#dónde-corre-cada-rol) y corre sobre Claude Code;
+- `captain`, `issue-dispatch`, `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` ni `factory/`: son del Captain, que vive en [su propia máquina](../README.md#dónde-corre-cada-rol) y las lee del plugin o de un checkout de rstack;
 - las skills de autoría de pstack (`automate-me`, `reflect`, `poteto-help`, `recall`, `teach`…), que son para una persona en su máquina, no para una sesión desatendida.
 
 ## Cómo lo consume una VPS

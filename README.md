@@ -21,6 +21,9 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 |---|---|
 | El flujo completo, con el diagrama | [docs/flujo.svg](docs/flujo.svg) |
 | Tomar un issue y llevarlo al merge | [`issue-worker`](skills/issue-worker/SKILL.md) |
+| El rol de Captain, de punta a punta | [`captain`](skills/captain/SKILL.md) · [plantillas](skills/captain/plantillas/) |
+| Despachar issues: máquina, modelo, worker, verifier y fallos | [`issue-dispatch`](skills/issue-dispatch/SKILL.md) |
+| Ser Captain en tu plataforma | [Capy](docs/harness/capy.md) · [Pi Roam](docs/harness/pi-roam.md) |
 | Dimensionar y partir en issues | [`plan-issues`](skills/plan-issues/SKILL.md) |
 | Las claves por repo (labels, `verificar`, `verificar formal`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
@@ -39,7 +42,7 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 
 ## Quién corre qué
 
-**Captain**: en la VM del despacho, con Claude Code. `plan-issues`, `reframe`, `sharpen`, `in-your-own-words` y `factory/`. No corre playbooks, ni TDD, ni verificación formal, ni toca la PR.
+**Captain**: un agente persistente por proyecto, en la máquina con rol `captain` y en la plataforma que uses. `captain` es su rol e `issue-dispatch` su operación; además, `plan-issues`, `reframe`, `sharpen` e `in-your-own-words`. No corre playbooks, ni TDD, ni verificación formal, ni toca la PR.
 
 **Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`. Cuando una decisión de producto o un permiso lo traba, pregunta por Agent Inbox y sigue con lo demás. Si el despacho pide diseño, escribe el cambio de `.ael/` antes del código.
 
@@ -68,9 +71,10 @@ Los roles:
 node scripts/dispatch-config.mjs --check                                                  # valida y avisa
 node scripts/dispatch-config.mjs --role worker --repo acme/tienda --complexity medium     # candidatas, en JSON
 node scripts/dispatch-config.mjs --role verifier --repo acme/tienda --complexity medium --worker taller
+node scripts/machine-load.mjs --role worker --repo acme/tienda --sessions taller=2,galpon=0,altillo=0   # las mide y las ordena
 ```
 
-El script dice qué máquinas pueden; el Captain mide la carga, elige una y abre la sesión. `factory/` no lee este archivo: despacha en la máquina donde corre, con [su propia config](factory/README.md#config).
+`dispatch-config` dice qué máquinas pueden. `machine-load` las mide por `ssh`, con el nombre de la config como alias, y descarta las que no llegan al mínimo o están en su tope. El Captain cuenta las sesiones, elige y abre: [`issue-dispatch`](skills/issue-dispatch/SKILL.md#2-elegir-la-máquina). `factory/` no lee este archivo: despacha en la máquina donde corre, con [su propia config](factory/README.md#config).
 
 La regla que no cambia con la config: la clave privada de diseño vive en la máquina de los Captains y en la del dueño, nunca donde pueda leerla un worker o el Architect. Si tenés una sola máquina podés darle todos los roles, pero `--check` te avisa que esa separación se pierde. Cómo guardarla está en [Dónde vive la clave privada](#dónde-vive-la-clave-privada).
 
