@@ -28,6 +28,8 @@ Empezá por el más viejo, mientras haya lugar en el repo y en las máquinas. Si
 
 ## 2. Elegir la máquina
 
+Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier también la máquina de su worker. Si responde que no hay lugar, vale lo mismo que no tener candidatas. En las demás, elegís vos:
+
 **Contar** es primero: cuántas sesiones de worker y de verifier hay activas en cada máquina, sumando las de todos los Captains. Activa es la que está trabajando o esperando una respuesta; una que ya informó y terminó su turno no ocupa lugar. El Architect tampoco.
 
 ```sh
@@ -37,7 +39,7 @@ node $P/scripts/machine-load.mjs --role worker --repo <owner/repo> --complexity 
 
 Toma las candidatas de `scripts/dispatch-config.mjs`, mide cada una por `ssh`, descarta las que no llegan al mínimo, no responden o están en su tope, y ordena el resto por carga por núcleo. Usá la primera. El nombre de la máquina en la config tiene que ser también su alias de `ssh`; sin `ssh`, `--probe` imprime el comando para correr en la máquina y `--result` recibe lo que devolvió.
 
-Si no queda ninguna, el issue sigue con el label de listo. Anotalo y volvé a mirar en el próximo despertar. No uses una máquina que no esté en la lista.
+Si no queda ninguna, el issue sigue, o vuelve, con el label de listo. Anotalo y volvé a mirar en el próximo despertar. No uses una máquina que no esté en la lista.
 
 Si el repo tiene `.rstack/machine-setup.sh`, corre una vez por máquina, antes del primer worker. Puede pedir permisos de administrador: en ese caso lo corre el dueño.
 
@@ -61,7 +63,7 @@ Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementatio
 El worker informa la PR en borrador y su HEAD.
 
 1. Comprobá con `gh pr view <PR> --json headRefOid,isDraft,baseRefName` que la PR existe, es borrador y está en ese HEAD.
-2. Elegí la máquina con `--role verifier --worker <máquina del worker>`: la config decide si tiene que ser otra.
+2. Elegí la máquina como en el [paso 2](#2-elegir-la-máquina), con `--role verifier --worker <máquina del worker>` o los campos de tu plataforma: la config decide si tiene que ser otra.
 3. **Abrir** una sesión nueva con el modelo `verifier`, parada en un checkout limpio de ese HEAD. El encargo dice que siga `agents/verifier.md` de rstack (el del plugin o un checkout de esa máquina) y lleva solo esto: el número del issue, la rama principal, los comandos de `verificar` y `verificar formal`, y lo `prohibido`. Ni el informe del worker, ni tu opinión, ni un veredicto anterior.
 4. El veredicto vale si termina con `VEREDICTO:` y `HEAD:`, y ese HEAD sigue siendo el de la PR.
 

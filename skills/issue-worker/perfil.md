@@ -21,7 +21,20 @@ Si el archivo o la sección no existen, usá los valores por defecto y decilo en
 | `prohibido` | Comandos o rutas que el agente nunca corre o pushea. | Ninguno además de las reglas de la skill |
 | `riesgo alto` | Áreas que nunca se resuelven en la sesión sin issue (dinero, permisos, on-chain…). | Dinero, permisos, seguridad y migraciones |
 
-Ejemplo:
+## Comandos pesados
+
+Una suite, un build, un E2E, la verificación formal o `ael` corren por [`heavy-turn`](../../docs/heavy-turn.md) si está instalado en la máquina (`command -v heavy-turn`): varias suites a la vez la dejan sin memoria y se caen todas las sesiones. Si no está, correlos directo. Vale para el worker, sus delegados, el verifier y el Architect, y el perfil no lo repite: declara el comando pelado.
+
+```sh
+heavy-turn npm test
+heavy-turn sh -c 'npm run build && npm test'   # varios pasos en un solo turno
+```
+
+- **Dale tiempo a la espera.** El turno puede tardar minutos y cuenta para el límite de la herramienta que lo llama. Subí ese límite por encima de lo que tarda el comando más la espera, o correlo en segundo plano y esperá a que termine.
+- **Con `--wait <segundos>`, un 75 quiere decir que no corrió nada.** No es una falla del cambio: volvé a pedir el turno.
+- **No lo uses** para `git`, `rg`, un lint corto, una prueba suelta ni un servidor que queda corriendo: retendría el turno.
+
+## Ejemplo
 
 ```markdown
 ## Perfil rstack

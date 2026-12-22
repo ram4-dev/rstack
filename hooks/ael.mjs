@@ -5,8 +5,10 @@
 const envPrefixes=/^(?:\w+=\S*\s+)+/;
 // `npx @0xff-ai/ael`, `./node_modules/.bin/ael` y `AEL_NO_DAEMON=1 ael` se leen como `ael`.
 const launcher=/^(?:npx|bunx|pnpm(?:\s+dlx)?|yarn(?:\s+dlx)?)\s+(?:(?:-\S+)\s+)*(?:@[\w./-]+\/)?/;
+// `heavy-turn --wait 60 -- ael lock` acepta lo mismo que `ael lock`: esperar un turno no saltea la firma.
+const turn=/^(?:(?:\S*\/)?heavy-turn\s+(?:--(?:turns|memory|wait)\s+\S+\s+)*(?:--\s+)?)+/;
 const normalize=part=>{
- const stripped=part.trim().replace(envPrefixes,'').replace(launcher,'');
+ const stripped=part.trim().replace(envPrefixes,'').replace(turn,'').replace(launcher,'');
  const words=stripped.split(/\s+/).filter(Boolean);
  return words.length&&/(?:^|\/)ael$/.test(words[0])?words:[];
 };

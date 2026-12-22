@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Corre un comando pesado (una suite, un build, ael) cuando le toca su turno en esta máquina.
+# Uso: heavy-turn [--turns N] [--memory TAMAÑO|none] [--wait SEGUNDOS] [--] comando [argumentos...]
+#      heavy-turn --status
+# docs/heavy-turn.md explica cada opción. No depende de nada fuera de bash, util-linux y, para el tope de memoria, systemd.
+set -u
+
+say() { printf 'heavy-turn: %s\n' "$*" >&2; }
+die() { say "$*"; exit 64; }
+usage() { sed -n '3,4s/^# //p' "$0" >&2; exit 64; }
+whole() { [[ $1 =~ ^[0-9]+$ ]] || die "$2 tiene que ser un número entero: $1"; }
+
+# Los turnos salen de la máquina: uno cada 4 núcleos y 8 GB. Dos suites de 3 GB no entran en una de 8 GB.
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+total_mb=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
+total_mb=${total_mb:-0}
+by_memory=$(((total_mb + 1024) / 8192))
+turns=$((cores / 4 < by_memory ? cores / 4 : by_memory))
+turns=${HEAVY_TURN_TURNS:-$((turns < 1 ? 1 : turns))}
+memory=${HEAVY_TURN_MEMORY:-auto}
+limit=${HEAVY_TURN_WAIT:-0}
+status=0
+
+while (($#)); do
+	case $1 in
+	--turns | --memory | --wait)
+		(($# > 1)) || usage
+		case $1 in --turns) turns=$2 ;; --memory) memory=$2 ;; --wait) limit=$2 ;; esac
+		shift 2
+		;;
+	--status) status=1; shift ;;
+	--) shift; break ;;
+	-*) usage ;;
+	*) break ;;
+	esac
+done
+whole "$turns" --turns
+whole "$limit" --wait
+((turns > 0)) || die "--turns tiene que ser 1 o más"
+[[ $memory == auto || $memory == none || $memory =~ ^[0-9]+[KMG]?$ ]] || die "--memory es un tamaño como 3G, o none: $memory"
+
+# Un turno por archivo, el mismo para todos los usuarios. /run/lock no cambia con PrivateTmp ni se limpia solo.
+dir=${HEAVY_TURN_DIR:-}
+if [[ -z $dir ]]; then
+	if [[ -d /run/lock && -w /run/lock ]]; then dir=/run/lock/heavy-turn; else dir=/tmp/heavy-turn; fi
+fi
+
+# Quién tiene el turno $1: lo anota al tomarlo. Que esté tomado lo dice solo el kernel, nunca esta nota.
+holder() {
+	local pid since
+	read -r pid since <"$dir/turn-$1" 2>/dev/null
+	[[ -n ${since:-} ]] && printf 'pid %s, hace %s s' "$pid" "$(($(date +%s) - since))"
+}
+taken() { [[ -e $dir/turn-$1 ]] && command -v flock >/dev/null && ! flock -n 8 8<"$dir/turn-$1"; }
+
+if ((status)); then
+	for ((i = 1; i <= turns; i++)); do
+		if taken "$i"; then who=$(holder "$i"); else who=libre; fi
+		printf 'turno %s de %s: %s\n' "$i" "$turns" "${who:-tomado}"
+	done
+	exit 0
+fi
+(($#)) || usage
+
+# Dentro de un turno ya tomado, otro pedido esperaría para siempre a su propio padre.
+if [[ -n ${HEAVY_TURN_HELD:-} ]]; then exec "$@"; fi
+
+held=
+if ! command -v flock >/dev/null; then
+	say "falta flock (util-linux): corro sin esperar turno"
+else
+	if [[ ! -d $dir ]]; then (umask 0; mkdir -p "$dir") 2>/dev/null; chmod 1777 "$dir" 2>/dev/null; fi
+	began=$SECONDS
+	told=-1000
+	while [[ -z $held ]]; do
+		for ((i = 1; i <= turns; i++)); do
+			file=$dir/turn-$i
+			# Se abre solo para leer: así sirve también uno que creó otro usuario.
+			[[ -e $file ]] || (umask 0; : >>"$file") 2>/dev/null
+			exec 9<"$file" || die "no puedo abrir $file"
+			if flock -n 9; then held=$i; break; fi
+			exec 9<&-
+		done
+		[[ -n $held ]] && break
+		waited=$((SECONDS - began))
+		if ((limit > 0 && waited >= limit)); then
+			say "sin turno en $limit s: no corrí nada"
+			exit 75
+		fi
+		if ((SECONDS - told >= 30)); then
+			say "espero un turno, $turns ocupado(s) (el primero, $(holder 1)); llevo $waited s"
+			told=$SECONDS
+		fi
+		sleep 1
+	done
+	# Sin crear el archivo: en una carpeta de todos, Linux no deja abrir así el de otro usuario.
+	printf '%-40s\n' "$$ $(date +%s)" | dd of="$dir/turn-$held" conv=nocreat,notrunc status=none 2>/dev/null
+	waited=$((SECONDS - began))
+	((waited > 1)) && say "me tocó el turno después de $waited s"
+fi
+
+run=(nice -n 10)
+# Si a este script lo matan con KILL, el comando también muere: el turno libre no miente.
+command -v setpriv >/dev/null && setpriv --pdeathsig KILL true 2>/dev/null && run+=(setpriv --pdeathsig KILL)
+
+capped=
+if [[ $memory == auto ]]; then
+	# Deja 2 GB para lo demás de la máquina y reparte el resto entre los turnos.
+	mb=$(((total_mb - 2048) / turns))
+	if ((total_mb == 0)); then memory=none; else memory=$((mb < 1024 ? 1024 : mb))M; fi
+fi
+if [[ $memory != none ]]; then
+	: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+	export XDG_RUNTIME_DIR
+	scope=(systemd-run --user --scope --quiet --collect -p "MemoryMax=$memory" -p MemorySwapMax=0)
+	# Las versiones nuevas de systemd-run reemplazan los $ de los argumentos: el comando tiene que llegar tal cual.
+	[[ $(systemd-run --help 2>/dev/null) == *--expand-environment* ]] && scope+=(--expand-environment=no)
+	if command -v systemd-run >/dev/null && "${scope[@]}" true 2>/dev/null 9<&-; then
+		capped=heavy-turn-$$.scope
+		run+=("${scope[@]}" "--unit=$capped" --)
+	else
+		say "sin tope de memoria: systemd no lo permite acá sin sudo"
+	fi
+fi
+
+# El comando no hereda el archivo del turno: un proceso que deje en segundo plano no lo retiene.
+export HEAVY_TURN_HELD=1
+"${run[@]}" "$@" <&0 9<&- &
+child=$!
+# Cortar a este script corta el comando; con systemd, también todo lo que el comando haya abierto.
+cut=
+stop() {
+	cut=1
+	kill -s "$1" "$child" 2>/dev/null
+	[[ -z $capped ]] || systemctl --user kill --signal="$1" "$capped" 2>/dev/null
+}
+for signal in TERM INT HUP; do
+	# shellcheck disable=SC2064
+	trap "stop $signal" "$signal"
+done
+while :; do
+	{ wait "$child"; code=$?; } 2>/dev/null
+	kill -0 "$child" 2>/dev/null || break
+done
+if [[ -n $capped && -z $cut ]] && ((code == 137 || code == 143)); then
+	say "el comando murió (código $code): lo más probable es que haya pasado el tope de $memory de memoria"
+fi
+exit "$code"

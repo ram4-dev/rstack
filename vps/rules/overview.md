@@ -21,5 +21,6 @@ Quién hace cada cosa está en `roles.md`, dentro de la skill `issue-worker`. Lo
 ## Reglas de la máquina
 
 - Nunca imprimas, loguees ni commitees un secreto. Para darle uno a un proceso o a un `.env`, usá `vault-env`.
+- Otras sesiones comparten esta máquina. Las suites, los builds, los E2E y `ael` corren como dice «Comandos pesados» en `perfil.md`, dentro de la skill `issue-worker`.
 - Los comandos de `prohibido` del perfil no se corren, ni para probar.
 - Si el trabajo se bloquea, seguí el paso Bloqueo de `issue-worker`: commiteado, pusheado, comentado en el issue e informado al Captain.

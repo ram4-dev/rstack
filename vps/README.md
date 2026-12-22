@@ -61,3 +61,7 @@ El sync baja `mcp/` del canal y lo deja en `~/.aiglobal/mcp/`:
 - `mcp-config.mjs` escribe la configuración de Claude Code, Codex y OpenCode, cada uno con su `AN_AGENT`.
 
 Una máquina nueva sólo necesita sus claves, una por cliente, creadas desde la app; el sync no las toca. La config de cada cliente se reescribe en cada corrida y no pisa otros servidores MCP.
+
+## heavy-turn
+
+El sync baja [`heavy-turn`](../docs/heavy-turn.md) del canal a `~/.aiglobal/bin/` y lo enlaza en `~/.local/bin/heavy-turn`, igual que el CLI `an`. Si ahí había una copia puesta a mano, la reemplaza por el enlace.
