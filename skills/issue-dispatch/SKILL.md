@@ -43,7 +43,7 @@ Si el repo tiene `.rstack/machine-setup.sh`, corre una vez por máquina, antes d
 
 ## 3. Elegir el modelo
 
-Leé `$P/config/models.json` en cada despacho: `implementation` para el worker y `verifier` para el verifier. Pasá `reasoning_mode` solo si no es `null`. La complejidad decide la máquina, no el modelo. Si ese modelo no está disponible, el issue espera: no elijas otro.
+Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementation` para el worker y `verifier` para el verifier. Pasá `reasoning_mode` solo si no es `null`. La complejidad decide la máquina, no el modelo. Si ese modelo no está disponible, el issue espera: no elijas otro.
 
 ## 4. Abrir el worker
 

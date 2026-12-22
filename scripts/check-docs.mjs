@@ -37,7 +37,7 @@ for (const dir of readdirSync(join(ROOT, 'skills'), {withFileTypes: true})) {
 }
 
 // 2. Cada link relativo apunta a algo que existe.
-const LINKED = ['README.md', 'NOTICE.md', 'vps', 'agents', 'factory', 'skills', 'docs'];
+const LINKED = ['README.md', 'NOTICE.md', 'vps', 'agents', 'skills', 'docs'];
 const walk = path => {
   const full = join(ROOT, path);
   if (!existsSync(full)) return [];
