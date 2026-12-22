@@ -34,6 +34,7 @@ Seis etapas, y un [reparto de roles](skills/issue-worker/roles.md) que dice a qu
 | Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
 | Preguntarle al dueño sin frenar la sesión | [MCP de Agent Notifications](mcp/) · [skill](skills/agent-notifications/SKILL.md) |
+| Que las suites y los builds de una máquina esperen su turno | [`heavy-turn`](docs/heavy-turn.md) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
 | Medir y acelerar el CI de un repo para el loop del agente | [`fast-ci`](skills/fast-ci/SKILL.md) |
