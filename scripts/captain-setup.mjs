@@ -1,29 +1,31 @@
 #!/usr/bin/env node
-// Pone en marcha la identidad de Agent Notifications de un Captain en pve. Es parte del setup
-// base de un Captain, como architect-setup.mjs lo es del Architect, y se puede correr las veces
-// que haga falta: lo que ya está bien no se toca.
+// Pone en marcha la identidad de Agent Notifications de un Captain en su máquina. Es parte del
+// setup base de un Captain, como architect-setup.mjs lo es del Architect, y se puede correr las
+// veces que haga falta: lo que ya está bien no se toca.
 //
 //   node scripts/captain-setup.mjs --project r4code --thread jam_… [--agent captain-r4code]
 //   node scripts/captain-setup.mjs --project r4code --check
 //
-// Deja en pve:
+// Se corre en la máquina de los Captains, y ahí deja:
 //   1. El CLI `an` y el bundle en ~/.aiglobal/mcp, con el symlink ~/.local/bin/an.
 //   2. La clave `captain-<proyecto>` en Agent Notifications, escrita en
 //      ~/.config/agent-notifications/<agente>.key (600) sin pasar por la salida.
 //   3. Esa clave habilitada en el chat del proyecto.
-//   4. Las claves `claude-pve`, `codex-pve` y `opencode-pve` y los MCP de Claude Code, Codex y
-//      OpenCode apuntando a ~/.aiglobal/mcp/an-mcp.mjs.
+//   4. Las claves `claude-<host>`, `codex-<host>` y `opencode-<host>` y los MCP de Claude Code,
+//      Codex y OpenCode apuntando a ~/.aiglobal/mcp/an-mcp.mjs. El host sale de --host; si no, de
+//      la config de despacho cuando hay una sola máquina captain; si no, del hostname corto.
 //
 // Necesita la clave owner de Agent Notifications: en AN_OWNER_KEY, con --owner-key <archivo>, o
 // la que deja la app en ~/.config/agent-notifications/<owner>.key. Con vault-env:
 //   vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code
 import {execFileSync} from 'node:child_process';
 import {chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
-import {homedir} from 'node:os';
+import {homedir, hostname} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
-import {CLIENTS, agentName, askHint, checkAgentName, clientAgent} from './captain.mjs';
+import {CLIENTS, agentName, askHint, captainHost, checkAgentName, clientAgent} from './captain.mjs';
+import {loadConfig} from './dispatch-config.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -39,7 +41,7 @@ const {values} = parseArgs({
     project: {type: 'string'},
     agent: {type: 'string'},
     thread: {type: 'string'},
-    host: {type: 'string', default: 'pve'},
+    host: {type: 'string'},
     'owner-key': {type: 'string'},
     'no-clients': {type: 'boolean', default: false},
     'no-chat': {type: 'boolean', default: false},
@@ -59,6 +61,17 @@ try {
   agent = values.agent ? checkAgentName(values.agent) : agentName(values.project);
 } catch (error) {
   fail(error.message);
+}
+// Se resuelve antes de tocar nada: con una config rota, seguir con el hostname podría crear claves de más.
+let machine;
+if (!values['no-clients']) {
+  try {
+    machine = captainHost({flag: values.host, config: values.host === undefined ? loadConfig() : null, hostname: hostname()});
+    for (const client of CLIENTS) clientAgent(client, machine.host);
+  } catch (error) {
+    fail(`No pude resolver el nombre de esta máquina: ${error.message}\nPodés pasarlo con --host.`);
+  }
+  ok(`máquina ${machine.host}, según ${machine.source}`);
 }
 
 // La clave owner sale del entorno, de --owner-key, o del vault: así el setup lo corre un agente solo.
@@ -229,8 +242,8 @@ async function anMembership() {
 async function machineClients() {
   if (values['no-clients']) return;
   for (const client of CLIENTS) {
-    const name = clientAgent(client, values.host);
-    await ensureKey(name, client, `cliente ${client} de ${values.host}`);
+    const name = clientAgent(client, machine.host);
+    await ensureKey(name, client, `cliente ${client} de ${machine.host}`);
   }
 }
 

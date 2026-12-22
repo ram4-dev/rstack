@@ -35,7 +35,7 @@ Ante la duda, sí: una ronda de diseño cuesta menos que una PR que el verifier 
 | Implementar | | ✓ | | |
 | Revisar que el código cumple lo firmado | | | | ✓ |
 
-El Architect no escribe spec ni código, y no firma. Corre donde no hay claves de diseño: una VPS de workers, nunca pve.
+El Architect no escribe spec ni código, y no firma. Corre donde no hay claves de diseño: una máquina de workers, nunca [la de los Captains](../../README.md#dónde-corre-cada-rol).
 
 ## Secuencia
 
@@ -43,7 +43,7 @@ El Architect no escribe spec ni código, y no firma. Corre donde no hay claves d
 2. **Publicación.** En el chat del issue ([Agent Notifications](../agent-notifications/SKILL.md)) publica la versión `vN`: qué cambia y por qué, alternativas descartadas, límites, cómo se van a verificar las garantías, el parche (`git add -N .ael && git diff -- .ael/`) y el hash de `node $P/hooks/ael-accept.mjs tree`. Un mensaje del chat admite hasta 8000 caracteres: si el parche no entra, partilo en mensajes `vN (1/k)`, `vN (2/k)`… con un `requestId` por parte. Avisa al Captain por el canal directo y pausa la implementación.
 3. **Auditoría.** El Captain le pasa al Architect el proyecto, repo, issue y versión. El Architect lee el issue, el parche y el estado del spec en la base, lo cruza con los otros diseños en curso del proyecto, y publica `CAMBIOS` con observaciones concretas o `PASS` sobre `vN` y su hash. Le reporta el veredicto al Captain por el canal directo.
 4. **Cambios.** Con `CAMBIOS`, el worker publica `vN+1` en el mismo hilo y vuelve al paso 3. Un PASS vale solo para la versión y el hash que nombra.
-5. **Firma.** Con el PASS directo del Architect, el Captain aplica el parche sobre la base y comprueba que el hash coincide. Firma con su clave (en pve; el principal es el de `allowed_signers`) y le manda al worker, en la confirmación directa, el contenido de `accept.json` y `accept.json.sig`:
+5. **Firma.** Con el PASS directo del Architect, el Captain aplica el parche sobre la base y comprueba que el hash coincide. Firma con su clave (en la máquina de los Captains; el principal es el de `allowed_signers`) y le manda al worker, en la confirmación directa, el contenido de `accept.json` y `accept.json.sig`:
 
    ```sh
    git worktree add --detach /tmp/ael-<N> origin/<base> && cd /tmp/ael-<N>
