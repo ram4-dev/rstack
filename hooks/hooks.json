@@ -1,5 +1,5 @@
 {
-  "description": "rstack: sin un PASS de rstack:verifier con Opus sobre el HEAD actual no se abre, no se pasa a review ni se mergea la PR de una rama agent/issue-*; y sin una aceptación firmada por el rol de diseño no se acepta un cambio bajo .ael/",
+  "description": "rstack: desde una rama agent/issue-* la PR solo se abre en borrador, y sin un PASS de rstack:verifier con Opus sobre el HEAD actual no se pasa a lista, no se le pone el label de review ni se mergea; y sin una aceptación firmada por el rol de diseño no se acepta un cambio bajo .ael/",
   "hooks": {
     "PreToolUse": [
       {

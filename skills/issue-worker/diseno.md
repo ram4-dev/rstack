@@ -35,6 +35,8 @@ Ante la duda, sí: una ronda de diseño cuesta menos que una PR que el verifier 
 | Implementar | | ✓ | | |
 | Revisar que el código cumple lo firmado | | | | ✓ |
 
+El resto del reparto, incluido quién lanza el verifier, está en [`roles.md`](roles.md).
+
 El Architect no escribe spec ni código, y no firma. Corre donde no hay claves de diseño: una máquina de workers, nunca [la de los Captains](../../README.md#dónde-corre-cada-rol).
 
 ## Secuencia

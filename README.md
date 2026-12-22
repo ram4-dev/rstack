@@ -1,6 +1,6 @@
 # rstack
 
-Un fork de [pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto con nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene flujo propio:** el agente corre `poteto-mode` y sus playbooks. rstack agrega cómo partimos el trabajo, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
+Un fork de [pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto con nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene flujo propio:** el agente corre `poteto-mode` y sus playbooks. rstack agrega el Captain que parte y despacha el trabajo, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
 
 Es un fork congelado: el texto adaptado de pstack se edita acá y no se sincroniza con upstream. Atribuciones y licencias en [`NOTICE.md`](NOTICE.md).
 
@@ -11,16 +11,17 @@ claude plugin install rstack@rstack
 
 ## El flujo, de un vistazo
 
-<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: planificar, despachar, preparar y diseñar (el worker escribe .ael/, el Architect lo audita en el chat y el Captain firma), resolver con pstack, review adversarial y aceptar; con la decisión de producto saliendo por Agent Inbox"></a>
+<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: el Captain planifica y despacha; el worker prepara, diseña (escribe .ael/, el Architect lo audita y el Captain firma), resuelve con pstack y abre la PR en borrador; el Captain lanza el verifier, pasa la PR a lista y mergea según el perfil"></a>
 
-Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los hooks del review y el spec firmado de AEL. Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
+Seis etapas, y un [reparto de roles](skills/issue-worker/roles.md) que dice a quién le toca cada paso. Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
 
 ## Dónde está cada cosa
 
 | Necesitás | Abrí |
 |---|---|
 | El flujo completo, con el diagrama | [docs/flujo.svg](docs/flujo.svg) |
-| Tomar un issue y llevarlo al merge | [`issue-worker`](skills/issue-worker/SKILL.md) |
+| Quién verifica, quién mergea y a quién se le pregunta | [`roles.md`](skills/issue-worker/roles.md) |
+| Resolver un issue y entregar la PR en borrador | [`issue-worker`](skills/issue-worker/SKILL.md) |
 | El rol de Captain, de punta a punta | [`captain`](skills/captain/SKILL.md) · [plantillas](skills/captain/plantillas/) |
 | Despachar issues: máquina, modelo, worker, verifier y fallos | [`issue-dispatch`](skills/issue-dispatch/SKILL.md) |
 | Ser Captain en tu plataforma | [Capy](docs/harness/capy.md) · [Pi Roam](docs/harness/pi-roam.md) |
@@ -42,11 +43,15 @@ Seis etapas, una dueña cada una, y dos cosas que no dependen del agente: los ho
 
 ## Quién corre qué
 
-**Captain**: un agente persistente por proyecto, en la máquina con rol `captain` y en la plataforma que uses. `captain` es su rol e `issue-dispatch` su operación; además, `plan-issues`, `reframe`, `sharpen` e `in-your-own-words`. No corre playbooks, ni TDD, ni verificación formal, ni toca la PR.
+rstack funciona siempre con un Captain. Quién decide, verifica, mergea y contesta preguntas está en un solo lugar: [`roles.md`](skills/issue-worker/roles.md). Acá, con qué trabaja cada uno.
 
-**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD, `show-me-your-work` para el rastro, y `rstack:verifier` al final. Cuando el flujo pide email o un segundo usuario, `agentmail`. Cuando una decisión de producto o un permiso lo traba, pregunta por Agent Inbox y sigue con lo demás. Si el despacho pide diseño, escribe el cambio de `.ael/` antes del código.
+**Captain**: un agente persistente por proyecto, en la máquina con rol `captain` y en la plataforma que uses. `captain` es su rol e `issue-dispatch` su operación; además, `plan-issues`, `reframe`, `sharpen` e `in-your-own-words`. No corre playbooks, ni TDD, ni verificación formal, ni escribe código.
 
-**Architect**: uno por proyecto, persistente, en la tripulación del Captain. No es otro Captain: no despacha ni planifica. [`rstack:architect`](agents/architect.md) audita cada propuesta de diseño AEL en el chat del issue y responde PASS o CAMBIOS. No escribe spec ni código y no firma; por eso corre en una VPS de workers, lejos de las claves.
+**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD y `show-me-your-work` para el rastro. Cuando el flujo pide email o un segundo usuario, `agentmail`. Si el despacho pide diseño, escribe el cambio de `.ael/` antes del código. Termina con la PR en borrador y el HEAD informado.
+
+**Verifier**: una sesión nueva por cada HEAD. [`rstack:verifier`](agents/verifier.md) intenta romper el cambio y devuelve `PASS` o `FAIL`.
+
+**Architect**: uno por proyecto, persistente, en la tripulación del Captain. No es otro Captain: no despacha ni planifica. [`rstack:architect`](agents/architect.md) audita cada propuesta de diseño AEL en el chat del issue y responde PASS o CAMBIOS. No escribe spec ni código y no firma; por eso corre en una máquina de workers, lejos de las claves.
 
 ## Dónde corre cada rol
 
@@ -64,7 +69,7 @@ Los roles:
 
 - `captain`: donde viven los Captains y su clave de diseño.
 - `worker`: las sesiones que toman un issue.
-- `verifier`: las sesiones que hacen el review adversarial, cuando no corre dentro de la del worker.
+- `verifier`: las sesiones que hacen el review adversarial, siempre aparte de la del worker.
 - `validation`: una máquina con algo que las demás no tienen, como una pantalla, para probar de verdad. Si es su único rol, ahí no caen ni workers ni verifiers.
 
 ```sh
@@ -80,7 +85,7 @@ La regla que no cambia con la config: la clave privada de diseño vive en la má
 
 ## Preguntar sin frenar la sesión
 
-Una sesión desatendida no puede quedarse esperando a una persona. Cuando el playbook llega a una decisión de producto, a un dato que solo tiene el dueño o a un permiso, la pregunta va a **Agent Inbox** y la sesión sigue con todo lo que no depende de la respuesta.
+Una sesión desatendida no puede quedarse esperando a una persona. Cuando un worker llega a una decisión de producto, a un dato que solo tiene el dueño o a un permiso, le pregunta a su Captain y sigue con todo lo que no depende de la respuesta. Si la decisión es del dueño, el Captain se la lleva por el medio de su plataforma ([adaptadores](skills/captain/SKILL.md#operaciones-de-la-plataforma)). Uno de esos medios es **Agent Inbox**.
 
 El MCP viaja con el plugin y con el sync de las VPS: no hay que clonar ni compilar nada en la máquina.
 
@@ -103,20 +108,29 @@ vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r
 vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r4code --check
 ```
 
-Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an`, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode con las claves `claude-<host>`, `codex-<host>` y `opencode-<host>`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita Rama va por `ask` con `--context` y `--wake capy:<thread id>` (y al menos dos `--option` si es una decisión), no solo por el chat.
+Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an`, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode con las claves `claude-<host>`, `codex-<host>` y `opencode-<host>`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita al dueño va por `ask` con `--context` y `--wake capy:<thread id>` (y al menos dos `--option` si es una decisión), no solo por el chat.
 
 `<host>` sale de `--host`; si no, de la config cuando hay una sola máquina `captain`; si no, del hostname corto. Si la máquina ya tiene claves, dale en la config el nombre con el que se crearon: con otro nombre, el setup crea claves nuevas y reemplaza las que están en uso. `--check` muestra qué nombre va a usar, sin escribir.
 
 ## El review adversarial es obligatorio
 
-No depende de que el agente siga la skill. Los hooks del plugin, solo en ramas `agent/issue-*` (las del factory):
+Ninguna PR de un issue pasa a lista ni se mergea sin el `PASS` de un verifier independiente sobre su HEAD actual. Lo lanza el Captain, en una sesión con contexto limpio; quién hace cada paso está en [`roles.md`](skills/issue-worker/roles.md) y cómo, en [`issue-dispatch`](skills/issue-dispatch/SKILL.md#5-verificar).
 
-- **niegan** abrir la PR, pasarla a lista, ponerle el label de review y mergearla (con `gh`, `gh api` o la herramienta de PR del agente) si el HEAD actual no tiene un `PASS` de `rstack:verifier`, o si tiene algún `FAIL`;
-- **niegan** lanzar el verifier con un modelo que no sea Opus;
-- **registran** el veredicto en `.git/rstack/verdicts/<sha>.jsonl` solo si el HEAD es el que revisó, el árbol está limpio y el transcript muestra que todas sus respuestas vinieron de Opus;
-- **no dejan cerrar el turno** con la PR abierta y el HEAD sin `PASS`, salvo que el issue esté en `falló`.
+El CI se mira dos veces: para pasar a lista alcanzan los checks que corren en borrador, y para mergear hacen falta todos los requeridos. Los que no pueden dar verde en un borrador se declaran en `checks solo en lista` del [perfil](skills/issue-worker/perfil.md).
 
-`RSTACK_GATE=1` lo activa en cualquier rama y `RSTACK_GATE=0` lo apaga.
+Hoy el `PASS` lo sostiene el flujo, no un candado. El veredicto ocurre en otra sesión, muchas veces en otra máquina, y ningún hook local puede comprobarlo. Exigirlo en GitHub con un check obligatorio es trabajo aparte.
+
+### Lo que frenan los hooks
+
+Los del plugin corren en Claude Code, en la máquina de la sesión, y solo en ramas `agent/issue-*`:
+
+- **dejan** abrir la PR solo en borrador: `gh pr create --draft …`, con `--draft` primero, o la herramienta de PR del agente con `draft: true`;
+- **niegan** pasarla a lista, ponerle el label de review y mergearla (con `gh`, `gh api` o la herramienta de PR) si en ese checkout el HEAD actual no tiene un `PASS` de `rstack:verifier`, o si tiene algún `FAIL`. Con el verifier en otra sesión nunca lo tiene, y está bien: eso le toca al Captain;
+- **niegan** lanzar `rstack:verifier` como subagente con un modelo que no sea Opus;
+- **registran** el veredicto de un verifier que corre como subagente, en `.git/rstack/verdicts/<sha>.jsonl`, solo si el HEAD es el que revisó, el árbol está limpio y todas sus respuestas vinieron de Opus;
+- **frenan una vez el cierre del turno** si la PR está abierta fuera de borrador y el HEAD no tiene `PASS`, salvo que el issue esté en `falló`. Con un borrador, el turno cierra.
+
+Son una ayuda contra el descuido, no una garantía: un comando escrito de otra forma los esquiva. `RSTACK_GATE=1` los activa en cualquier rama y `RSTACK_GATE=0` los apaga.
 
 ## El spec de AEL lo acepta el diseño, y se nota
 
@@ -209,7 +223,7 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 ## Cambiar rstack
 
 1. Editá en una rama y validá: `node scripts/check-docs.mjs`, `node --test factory/test/*.test.mjs hooks/test/*.test.mjs` y `claude plugin validate .`.
-2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no el agente que lo escribió: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
+2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 
 El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).
