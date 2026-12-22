@@ -77,3 +77,19 @@ if [ -f "$MCP_DIR/an-mcp.mjs" ] && command -v node >/dev/null 2>&1; then
   curl -fsSL "https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/mcp/mcp-config.mjs" -o "$MCP_DIR/mcp-config.mjs" \
     && node "$MCP_DIR/mcp-config.mjs" "$MCP_DIR/an-mcp.mjs" | sed 's/^/  /'
 fi
+
+# heavy-turn, los turnos de los comandos pesados. Se reemplaza con mv: bash lee el script mientras
+# corre, y uno que está esperando su turno sigue con la versión con la que arrancó.
+BIN_DIR="$AIGLOBAL/bin"
+mkdir -p "$BIN_DIR" "$HOME/.local/bin"
+if curl -fsSL "https://raw.githubusercontent.com/ram4-dev/rstack/$CHANNEL/scripts/heavy-turn" -o "$BIN_DIR/heavy-turn.next"; then
+  if cmp -s "$BIN_DIR/heavy-turn.next" "$BIN_DIR/heavy-turn" 2>/dev/null; then
+    rm -f "$BIN_DIR/heavy-turn.next"
+  else
+    chmod +x "$BIN_DIR/heavy-turn.next" && mv "$BIN_DIR/heavy-turn.next" "$BIN_DIR/heavy-turn"
+    log "heavy-turn actualizado"
+  fi
+else
+  rm -f "$BIN_DIR/heavy-turn.next"
+fi
+if [ -x "$BIN_DIR/heavy-turn" ]; then ln -sf "$BIN_DIR/heavy-turn" "$HOME/.local/bin/heavy-turn"; fi
