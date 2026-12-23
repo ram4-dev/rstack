@@ -1,8 +1,10 @@
 # rstack
 
-Un fork de [pstack](https://github.com/cursor/plugins/tree/main/pstack) de poteto con nuestro flujo de issues, en un solo plugin de Claude Code. **rstack no tiene flujo propio:** el agente corre `poteto-mode` y sus playbooks. rstack agrega el Captain que parte y despacha el trabajo, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
+Un flujo propio para llevar issues de GitHub desde la idea hasta el merge con agentes, en un solo plugin de Claude Code. Un Captain parte y despacha el trabajo, un worker resuelve cada issue, un verifier independiente intenta romperlo y el Captain lleva la PR hasta el merge.
 
-Es un fork congelado: el texto adaptado de pstack se edita acá y no se sincroniza con upstream. Atribuciones y licencias en [`NOTICE.md`](NOTICE.md).
+Para escribir el código, el worker usa `poteto-mode` y los playbooks de [pstack](https://github.com/cursor/plugins/tree/main/pstack), de poteto, que vienen incluidos. Lo demás es de rstack: los roles, el despacho, el diseño AEL firmado, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
+
+La parte de pstack es un fork congelado: el texto adaptado de pstack se edita acá y no se sincroniza con upstream. Atribuciones y licencias en [`NOTICE.md`](NOTICE.md).
 
 ```sh
 claude plugin marketplace add ram4-dev/rstack
@@ -13,7 +15,14 @@ claude plugin install rstack@rstack
 
 <a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: el Captain planifica y despacha; el worker prepara, diseña (escribe .ael/, el Architect lo audita y el Captain firma), resuelve con pstack y abre la PR en borrador; el Captain lanza el verifier, pasa la PR a lista y mergea según el perfil"></a>
 
-Seis etapas, y un [reparto de roles](skills/issue-worker/roles.md) que dice a quién le toca cada paso. Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
+1. **Planificar:** el Captain parte el problema en issues con criterios de aceptación, complejidad y bloqueos.
+2. **Despachar:** toma los issues listos, elige la máquina y abre un worker para cada uno.
+3. **Preparar y diseñar:** el worker lee el perfil del repo. Si el Captain pidió diseño, escribe el cambio de `.ael/`, el Architect lo audita y el Captain lo firma.
+4. **Resolver:** el worker implementa con pstack, abre la PR en borrador e informa el HEAD.
+5. **Review:** un verifier en otra sesión devuelve `PASS` o `FAIL` sobre ese HEAD. Con `FAIL`, vuelve al worker.
+6. **Aceptar:** el Captain pasa la PR a lista y la mergea según el perfil. Si el perfil no define `merge`, la mergea el dueño.
+
+A quién le toca cada paso está en el [reparto de roles](skills/issue-worker/roles.md). Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
 
 ## Dónde está cada cosa
 
@@ -38,6 +47,7 @@ Seis etapas, y un [reparto de roles](skills/issue-worker/roles.md) que dice a qu
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
 | Medir y acelerar el CI de un repo para el loop del agente | [`fast-ci`](skills/fast-ci/SKILL.md) |
+| Usar secretos sin que el agente vea los valores | [`vault-env`](skills/vault-env/SKILL.md) |
 | Probar un flujo que pide email o varios usuarios | [`agentmail`](skills/agentmail/SKILL.md) |
 | Qué correr en cada rol | [Quién corre qué](#quién-corre-qué) |
 
@@ -47,7 +57,7 @@ rstack funciona siempre con un Captain. Quién decide, verifica, mergea y contes
 
 **Captain**: un agente persistente por proyecto, en la máquina con rol `captain` y en la plataforma que uses. `captain` es su rol e `issue-dispatch` su operación; además, `plan-issues`, `reframe`, `sharpen` e `in-your-own-words`. No corre playbooks, ni TDD, ni verificación formal, ni escribe código.
 
-**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus veinte principios, `statechart` antes del TDD y `show-me-your-work` para el rastro. Cuando el flujo pide email o un segundo usuario, `agentmail`. Si el despacho pide diseño, escribe el cambio de `.ael/` antes del código. Termina con la PR en borrador y el HEAD informado.
+**Worker**: la sesión que toma el issue. `issue-worker`, `poteto-mode` con sus playbooks y sus 24 principios, `statechart` antes del TDD y `show-me-your-work` para el rastro. Cuando el flujo pide email o un segundo usuario, `agentmail`. Si el despacho pide diseño, escribe el cambio de `.ael/` antes del código. Termina con la PR en borrador y el HEAD informado.
 
 **Verifier**: una sesión nueva por cada HEAD. [`rstack:verifier`](agents/verifier.md) intenta romper el cambio y devuelve `PASS` o `FAIL`.
 
@@ -79,7 +89,7 @@ node scripts/dispatch-config.mjs --role verifier --repo acme/tienda --complexity
 node scripts/machine-load.mjs --role worker --repo acme/tienda --sessions taller=2,galpon=0,altillo=0   # las mide y las ordena
 ```
 
-`dispatch-config` dice qué máquinas pueden. `machine-load` las mide por `ssh`, con el nombre de la config como alias, y descarta las que no llegan al mínimo o están en su tope. El Captain cuenta las sesiones, elige y abre: [`issue-dispatch`](skills/issue-dispatch/SKILL.md#2-elegir-la-máquina).
+`dispatch-config` dice qué máquinas pueden. `machine-load` las mide por `ssh`, con el nombre de la config como alias, y descarta las que no llegan al mínimo o están en su tope. El Captain cuenta las sesiones, elige y abre: [`issue-dispatch`](skills/issue-dispatch/SKILL.md#2-elegir-la-máquina). En Pi Roam no hace falta: el balanceador lee la misma config, cuenta, mide y [elige la máquina](docs/harness/pi-roam.md#abrir).
 
 La regla que no cambia con la config: la clave privada de diseño vive en la máquina de los Captains y en la del dueño, nunca donde pueda leerla un worker o el Architect. Si tenés una sola máquina podés darle todos los roles, pero `--check` te avisa que esa separación se pierde. Cómo guardarla está en [Dónde vive la clave privada](#dónde-vive-la-clave-privada).
 
@@ -91,7 +101,7 @@ Los IDs son los que usa este repo. Si tu plataforma los nombra distinto o usás 
 
 ## Preguntar sin frenar la sesión
 
-Una sesión desatendida no puede quedarse esperando a una persona. Cuando un worker llega a una decisión de producto, a un dato que solo tiene el dueño o a un permiso, le pregunta a su Captain y sigue con todo lo que no depende de la respuesta. Si la decisión es del dueño, el Captain se la lleva por el medio de su plataforma ([adaptadores](skills/captain/SKILL.md#operaciones-de-la-plataforma)). Uno de esos medios es **Agent Inbox**.
+Una sesión desatendida no puede quedarse esperando a una persona. Cuando un worker llega a una decisión de producto, a un dato que solo tiene el dueño o a un permiso, le pregunta a su Captain y sigue con todo lo que no depende de la respuesta. Si la decisión es del dueño, el Captain se la lleva por el medio de su plataforma ([adaptadores](skills/captain/SKILL.md#operaciones-de-la-plataforma)). Uno de esos medios es **[Agent Notifications](https://github.com/ram4-dev/agent-notifications)**.
 
 El MCP viaja con el plugin y con el sync de las VPS: no hay que clonar ni compilar nada en la máquina.
 
@@ -115,6 +125,8 @@ vault-env run --names AN_OWNER_KEY -- node scripts/captain-setup.mjs --project r
 ```
 
 Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an`, crea o rota la clave del Captain en `~/.config/agent-notifications/captain-<proyecto>.key` (600) sin mostrarla, lo habilita en el chat del proyecto y deja configurados los MCP de Claude Code, Codex y OpenCode con las claves `claude-<host>`, `codex-<host>` y `opencode-<host>`. Es idempotente. El Captain usa siempre `AN_AGENT=captain-<proyecto> ~/.local/bin/an`; una decisión, permiso, secreto o aprobación que necesita al dueño va por `ask` con `--context` y `--wake capy:<thread id>` (y al menos dos `--option` si es una decisión), no solo por el chat.
+
+`--thread` y `--wake capy:` son para Capy. En Pi Roam el Captain le pregunta al dueño con [la herramienta de la plataforma](docs/harness/pi-roam.md), y la respuesta le llega a su conversación.
 
 `<host>` sale de `--host`; si no, de la config cuando hay una sola máquina `captain`; si no, del hostname corto. Si la máquina ya tiene claves, dale en la config el nombre con el que se crearon: con otro nombre, el setup crea claves nuevas y reemplaza las que están en uso. `--check` muestra qué nombre va a usar, sin escribir.
 
@@ -159,18 +171,11 @@ Lo único que no se puede saltear es el paso de CI. El hook es local y se puede 
 
 Tres pasos, una vez por repo:
 
-1. **Los archivos y las claves**, con `ael-setup` (abajo).
+1. **Los archivos y las claves**, con [`ael-setup`](#archivos-y-claves-ael-setup).
 2. **El chat de diseño**: la clave `chat de diseño` en el [perfil](skills/issue-worker/perfil.md) del repo, y las identidades que publican habilitadas para ese proyecto. No alcanza con el Architect: los que publican la propuesta son los workers (`claude-*`, `codex-*`, `opencode-*`), y sin membresía el chat les responde 403. `architect-setup` hace las dos cosas: habilita al Architect y a todas esas claves, y agrega la fila del perfil si falta.
-3. **El Architect del proyecto**, con [`scripts/architect-setup.mjs`](scripts/architect-setup.mjs). Es un thread de la tripulación del Captain, no otro Captain. Si el proyecto ya tiene uno, el repo nuevo lo comparte y el script lo deja como está.
+3. **El Architect del proyecto**, con [`architect-setup`](#el-architect-architect-setup). Es una sesión de la tripulación del Captain, no otro Captain. Si el proyecto ya tiene uno, el repo nuevo lo comparte y el script lo deja como está.
 
-```sh
-node scripts/architect-setup.mjs --project r4code --captain "R4 Manager" --device-id <machine id> --ssh ovh-agents
-node scripts/architect-setup.mjs … --check   # audita sin escribir
-```
-
-Crea la clave `architect-<proyecto>` en Agent Notifications y la escribe en la VPS sin mostrarla, la habilita en el chat del proyecto, abre el hilo de registro `rstack/architect#1` y crea el thread en la tripulación con el brief de [`agents/architect.md`](agents/architect.md). Si el thread está archivado, lo reactiva; con `--thread <id>` adopta uno que ya existe. Correrlo dos veces no crea dos Architects.
-
-Si el perfil del repo (`docs/issue-workflow.md` › `## Perfil rstack`) no declara `chat de diseño`, lo agrega. Las claves salen del entorno o del vault, si `vault-env` responde: pide solo las que faltan (`CAPY_API_KEY` y `AN_OWNER_KEY`) y nunca las muestra. Por eso lo puede correr un agente solo, sin que nadie le pase un secreto. Dónde guarda cada cosa está en [`diseno.md`](skills/issue-worker/diseno.md#el-architect-del-proyecto).
+#### Archivos y claves: `ael-setup`
 
 ```sh
 node scripts/ael-setup.mjs                                   # tu clave de ~/.ssh/ael_design y nada más
@@ -190,6 +195,19 @@ El pre-commit que instala AEL lo invoca desde el `PATH`, así que `ael` tiene qu
 `--generate` acepta `principal` o `principal=<ruta>`, así que podés crear en una sola pasada la clave tuya y una por cada Captain (`captain-tp=~/.ssh/ael_design.tp`), cada una con su propio principal en `allowed_signers`. Con `--signer` registrás públicas que ya existen en otra máquina.
 
 Es idempotente: lo que ya está bien no se toca y no pisa config ajena. Lo único que no hace es guardar tu passphrase ni llevarte las privadas a otra máquina; eso queda en tus manos una vez por máquina.
+
+#### El Architect: `architect-setup`
+
+[`scripts/architect-setup.mjs`](scripts/architect-setup.mjs) usa la API de Capy. En Pi Roam no sirve: el Captain [abre al Architect con `start`](docs/harness/pi-roam.md#diferencias), y su clave y su lugar en el chat los crea el dueño desde la app de Agent Notifications.
+
+```sh
+node scripts/architect-setup.mjs --project r4code --captain "R4 Manager" --device-id <machine id> --ssh ovh-agents
+node scripts/architect-setup.mjs … --check   # audita sin escribir
+```
+
+Crea la clave `architect-<proyecto>` en Agent Notifications y la escribe en la VPS sin mostrarla, la habilita en el chat del proyecto, abre el hilo de registro `rstack/architect#1` y crea el thread en la tripulación con el brief de [`agents/architect.md`](agents/architect.md). Si el thread está archivado, lo reactiva; con `--thread <id>` adopta uno que ya existe. Correrlo dos veces no crea dos Architects.
+
+Si el perfil del repo (`docs/issue-workflow.md` › `## Perfil rstack`) no declara `chat de diseño`, lo agrega. Las claves salen del entorno o del vault, si `vault-env` responde: pide solo las que faltan (`CAPY_API_KEY` y `AN_OWNER_KEY`) y nunca las muestra. Por eso lo puede correr un agente solo, sin que nadie le pase un secreto. Dónde guarda cada cosa está en [`diseno.md`](skills/issue-worker/diseno.md#el-architect-del-proyecto).
 
 ### Cada repo tiene sus claves
 
@@ -228,7 +246,16 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 
 ## Cambiar rstack
 
-1. Editá en una rama y validá: `node scripts/check-docs.mjs`, `node --test hooks/test/*.test.mjs scripts/test/*.test.mjs` y `claude plugin validate .`.
+1. Editá en una rama y validá con Node 22, el del CI:
+
+   ```sh
+   node scripts/check-docs.mjs
+   npm install --no-save fast-check@4.5.3   # lo piden los tests de las skills
+   node --disable-warning=ExperimentalWarning --test skills/*/scripts/test/*.test.ts
+   node --test hooks/test/*.test.mjs scripts/test/*.test.mjs
+   claude plugin validate .                 # no corre en el CI
+   ```
+
 2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 
