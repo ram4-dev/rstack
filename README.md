@@ -50,6 +50,7 @@ A quién le toca cada paso está en el [reparto de roles](skills/issue-worker/ro
 | Usar secretos sin que el agente vea los valores | [`vault-env`](skills/vault-env/SKILL.md) |
 | Probar un flujo que pide email o varios usuarios | [`agentmail`](skills/agentmail/SKILL.md) |
 | Qué correr en cada rol | [Quién corre qué](#quién-corre-qué) |
+| Abrir un issue o mandar una PR | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
 ## Quién corre qué
 
