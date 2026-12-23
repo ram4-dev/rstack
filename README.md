@@ -260,6 +260,8 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
 2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR. GitHub no deja mergear una hasta que el check `test` del CI esté en verde. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 
+`vps-live` está protegida: solo la mueve ese workflow, con la clave `RELEASE_KEY` del entorno `release`. Un push directo se rechaza, también con la cuenta del dueño.
+
 El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).
 
 Las convenciones las verifica [`scripts/check-docs.mjs`](scripts/check-docs.mjs) en CI, no este documento: frontmatter de cada skill (`name` igual al directorio y `description`), links relativos que resuelven, la config de [`vps/`](vps/README.md) sin nombres inexistentes, nada de capturas ni carpetas de planes, y la atribución a pstack en su lugar.

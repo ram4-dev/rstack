@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -17,10 +17,13 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/'))
     runs-on: ubuntu-latest
+    # RELEASE_KEY solo se entrega a corridas de main, y es lo único que puede mover vps-live.
+    environment: release
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          ssh-key: ${{ secrets.RELEASE_KEY }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
