@@ -4,7 +4,7 @@
 //
 //   node scripts/release.mjs              # sube un patch, crea release/vX.Y.Z y abre el PR
 //   node scripts/release.mjs --minor      # lo mismo, subiendo un minor
-//   node scripts/release.mjs --merge      # además mergea el PR, y ahí el CI publica
+//   node scripts/release.mjs --merge      # además espera el check `test`, mergea el PR, y ahí el CI publica
 //   node scripts/release.mjs --tag-only   # lo que corre el CI: taggea HEAD y mueve el canal
 //   node scripts/release.mjs --dry-run
 import {execFileSync} from 'node:child_process';
@@ -127,6 +127,27 @@ const url = execFileSync('gh', ['pr', 'create', '--base', 'main', '--head', bran
 say(`PR abierto: ${url}`);
 
 if (merge) {
+  // El ruleset de main exige `test`, y el check tarda unos segundos en aparecer en un PR nuevo.
+  const checkState = () => {
+    try {
+      const {statusCheckRollup} = JSON.parse(execFileSync('gh', ['pr', 'view', branch, '--json', 'statusCheckRollup'], {cwd: ROOT, encoding: 'utf8'}));
+      const test = statusCheckRollup.find(({name}) => name === 'test');
+      return test?.status === 'COMPLETED' ? test.conclusion : null;
+    } catch {
+      return null;
+    }
+  };
+  say('esperando el check `test`…');
+  const deadline = Date.now() + 15 * 60_000;
+  let state = checkState();
+  while (!state && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10_000));
+    state = checkState();
+  }
+  if (state !== 'SUCCESS') {
+    console.error(`No mergeo: \`test\` ${state ? `terminó en ${state}` : 'no terminó en 15 minutos'}. El PR queda abierto: ${url}`);
+    process.exit(1);
+  }
   execFileSync('gh', ['pr', 'merge', branch, '--squash', '--delete-branch'], {cwd: ROOT, stdio: 'inherit'});
   say('PR mergeado: el CI está publicando');
 }
