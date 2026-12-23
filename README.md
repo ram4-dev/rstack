@@ -50,6 +50,7 @@ A quién le toca cada paso está en el [reparto de roles](skills/issue-worker/ro
 | Usar secretos sin que el agente vea los valores | [`vault-env`](skills/vault-env/SKILL.md) |
 | Probar un flujo que pide email o varios usuarios | [`agentmail`](skills/agentmail/SKILL.md) |
 | Qué correr en cada rol | [Quién corre qué](#quién-corre-qué) |
+| Abrir un issue o mandar una PR | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
 ## Quién corre qué
 
@@ -256,7 +257,7 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
    claude plugin validate .                 # no corre en el CI
    ```
 
-2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR, y el CI no deja pasar una que rompa los checks. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
+2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR. El CI corre en cada una, pero todavía no es un check obligatorio: antes de mergear, mirá que esté en verde. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 
 El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).
