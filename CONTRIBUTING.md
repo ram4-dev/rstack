@@ -11,7 +11,7 @@ Buscá primero si [ya existe](https://github.com/ram4-dev/rstack/issues?q=is%3Ai
 
 Sacá claves, IPs y nombres de máquinas de lo que pegues: el repo es público.
 
-**Si encontraste una vulnerabilidad, no publiques los detalles.** Abrí un issue que diga solo que necesitás un contacto privado.
+**Si encontraste una vulnerabilidad, no abras un issue.** Mandá un [reporte privado](https://github.com/ram4-dev/rstack/security/advisories/new): no queda público.
 
 ## Antes de escribir código
 
@@ -53,7 +53,7 @@ Si es tu primera contribución, el CI puede quedar esperando a que el dueño lo 
 
 Las PRs de afuera las revisa y mergea el dueño, [@ram4-dev](https://github.com/ram4-dev). También mergea él, y nunca un agente, todo lo que toca el enforcement: `hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` y `.github/workflows/`. Esos archivos hacen cumplir el flujo y llegan a todas las VPS.
 
-Mergear no publica. Tu cambio sale con la próxima [release](skills/deploy/SKILL.md).
+GitHub no deja mergear hasta que el check `test` del CI esté en verde. Mergear no publica. Tu cambio sale con la próxima [release](skills/deploy/SKILL.md).
 
 ## Licencia
 

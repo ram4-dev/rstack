@@ -257,7 +257,7 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
    claude plugin validate .                 # no corre en el CI
    ```
 
-2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR. El CI corre en cada una, pero todavía no es un check obligatorio: antes de mergear, mirá que esté en verde. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
+2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR. GitHub no deja mergear una hasta que el check `test` del CI esté en verde. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
 3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
 
 El procedimiento completo está en la skill [`deploy`](skills/deploy/SKILL.md).

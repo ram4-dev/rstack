@@ -9,7 +9,7 @@ Un comando arma el release; el merge del PR lo publica.
 
 ```sh
 node scripts/release.mjs            # sube un patch, crea release/vX.Y.Z y abre el PR
-node scripts/release.mjs --merge    # además lo mergea: ahí el CI publica
+node scripts/release.mjs --merge    # además espera el check `test` y lo mergea: ahí el CI publica
 ```
 
 `--minor` o `--major` cuando el cambio lo justifica (una skill nueva o un cambio de contrato es minor; romper una clave de `perfil.md` es major). `--dry-run` muestra qué haría.
