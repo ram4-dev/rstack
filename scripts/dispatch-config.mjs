@@ -21,6 +21,8 @@ const SESSIONS = ['worker', 'verifier'];
 export const COMPLEXITIES = ['low', 'medium', 'high'];
 const MACHINE = /^[a-z0-9][a-z0-9-]*$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
+// Los repos sin línea propia y el trabajo que no nombra ninguno.
+const OTHERS = '*/*';
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const byRole = (config, role) => config.machines.filter(machine => machine.roles.includes(role));
@@ -98,7 +100,7 @@ export function parseConfig(text) {
   const repos = new Map();
   for (const [repo, value] of Object.entries(object(root.repos ?? {}, 'repos'))) {
     const where = `repos.${repo}`;
-    if (!REPO.test(repo)) problems.push(`${where}: el repo va como owner/nombre`);
+    if (!REPO.test(repo) && repo !== OTHERS) problems.push(`${where}: el repo va como owner/nombre, o ${OTHERS} para todo lo demás`);
     if (repos.has(repo.toLowerCase())) problems.push(`${where}: está repetido`);
     const limits = new Map(Object.entries(object(value, where)));
     if (isObject(value) && !limits.size) problems.push(`${where}: tiene que nombrar al menos una máquina`);
@@ -115,8 +117,8 @@ export function parseConfig(text) {
   return {machines, minFree, separateMachine, repos};
 }
 
-// Las máquinas que pueden tomar un rol, en el orden de la config. Un repo sin excepción puede usar
-// todas. Los Captains no se reparten por repo: su lista no depende de `repo` ni de `complexity`.
+// Las máquinas que pueden tomar un rol, en el orden de la config. Un repo sin excepción usa
+// las de `*/*` o, si no está, todas. Los Captains no se reparten por repo: su lista no depende de `repo` ni de `complexity`.
 export function candidates(config, {role, repo, complexity, worker} = {}) {
   if (!ROLES.includes(role)) throw new Error(`El rol es ${ROLES.join(', ')}.`);
   if (repo !== undefined && !REPO.test(repo)) throw new Error('El repo va como owner/nombre.');
@@ -125,7 +127,7 @@ export function candidates(config, {role, repo, complexity, worker} = {}) {
   if (worker !== undefined && !byRole(config, 'worker').some(machine => machine.name === worker)) throw new Error(`"${worker}" no es una máquina worker de la config.`);
   if (role === 'verifier' && config.separateMachine && worker === undefined) throw new Error('El verifier va en otra máquina que el worker: decí en cuál corrió el worker.');
 
-  const limits = role === 'captain' ? undefined : config.repos.get(repo?.toLowerCase());
+  const limits = role === 'captain' ? undefined : config.repos.get(repo?.toLowerCase()) ?? config.repos.get(OTHERS);
   return byRole(config, role)
     .filter(machine => !limits || limits.has(machine.name))
     .filter(machine => !limits || !complexity || COMPLEXITIES.indexOf(complexity) <= COMPLEXITIES.indexOf(limits.get(machine.name)))
@@ -144,7 +146,7 @@ export function warnings(config) {
     .filter(({shared}) => shared.length)
     .map(({name, shared}) => `${name} es captain y también ${shared.join(' y ')}: esas sesiones podrían alcanzar la clave privada de diseño y firmar un spec. Si podés, separalos.`);
   if (config.separateMachine) {
-    for (const repo of [undefined, ...config.repos.keys()]) {
+    for (const repo of [undefined, ...[...config.repos.keys()].filter(name => name !== OTHERS)]) {
       for (const {name, maxComplexity} of candidates(config, {role: 'worker', repo})) {
         if (!candidates(config, {role: 'verifier', repo, complexity: maxComplexity, worker: name}).length)
           out.push(`${repo ?? 'repos sin excepción'}: si el worker corre en ${name} con complejidad ${maxComplexity}, no queda otra máquina para el verifier.`);

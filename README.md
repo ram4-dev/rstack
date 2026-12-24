@@ -74,7 +74,8 @@ rstack no conoce tus máquinas: las declarás vos, fuera del repo, en `~/.config
 | `machines.<nombre>.maxSessions` | Cuántas sesiones a la vez, sumando workers y verifiers | sin límite |
 | `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | sin mínimo |
 | `verifier.separateMachine` | Si el verifier va en otra máquina que el worker | `false` |
-| `repos.<owner/nombre>` | Las únicas máquinas `worker`, `verifier` y `validation` que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | todas, hasta `high` |
+| `repos.<owner/nombre>` | Las únicas máquinas `worker`, `verifier` y `validation` que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | las de `*/*` o, si no está, todas, hasta `high` |
+| `repos.*/*` | Lo mismo para todo lo demás: los repos sin línea propia y el trabajo que no nombra ninguno. Una máquina que queda afuera de `*/*` es solo para los repos que la nombran | sin límite |
 
 Los roles:
 
