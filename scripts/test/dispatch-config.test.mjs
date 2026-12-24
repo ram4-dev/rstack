@@ -170,3 +170,17 @@ test('the CLI validates and prints candidates as JSON', () => {
   assert.equal(warned.status, 0);
   assert.match(warned.stderr, /^aviso sola es captain y también worker/);
 });
+
+test('*/* keeps a machine for the repos that name it', () => {
+  const config = parse({
+    machines: {taller: {roles: ['worker', 'verifier']}, galpon: {roles: ['worker', 'verifier']}, mac: {roles: ['worker', 'validation']}},
+    verifier: {separateMachine: true},
+    repos: {'acme/tienda': {mac: 'high', taller: 'high'}, '*/*': {taller: 'high', galpon: 'medium'}},
+  });
+  assert.deepEqual(names(config, {role: 'worker', repo: 'acme/tienda'}), ['taller', 'mac']);
+  assert.deepEqual(names(config, {role: 'worker', repo: 'acme/otro'}), ['taller', 'galpon']);
+  assert.deepEqual(names(config, {role: 'worker'}), ['taller', 'galpon']);
+  assert.deepEqual(names(config, {role: 'worker', complexity: 'high'}), ['taller']);
+  assert.deepEqual(names(config, {role: 'validation'}), []);
+  assert.ok(warnings(config).every(line => !line.includes('*/*')));
+});
