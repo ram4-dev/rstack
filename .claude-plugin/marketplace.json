@@ -9,7 +9,11 @@
   "plugins": [
     {
       "name": "rstack",
-      "source": "./",
+      "source": {
+        "source": "github",
+        "repo": "ram4-dev/rstack",
+        "ref": "vps-live"
+      },
       "description": "pstack de poteto más el flujo de issues de ram4-dev, con un review adversarial obligatorio."
     }
   ]

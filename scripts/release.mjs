@@ -1,153 +1,134 @@
 #!/usr/bin/env node
-// Publica una versión de rstack. El camino normal es un PR desde `release/`, que es lo único que
-// dispara el workflow Release; este script arma ese PR y, con --merge, lo mergea.
+// Publica rstack. Lo corre el workflow Release en cada push a main; a mano solo muestra qué saldría.
 //
-//   node scripts/release.mjs              # sube un patch, crea release/vX.Y.Z y abre el PR
-//   node scripts/release.mjs --minor      # lo mismo, subiendo un minor
-//   node scripts/release.mjs --merge      # además espera el check `test`, mergea el PR, y ahí el CI publica
-//   node scripts/release.mjs --tag-only   # lo que corre el CI: taggea HEAD y mueve el canal
-//   node scripts/release.mjs --dry-run
+//   node scripts/release.mjs                                  # qué saldría ahora; no cambia nada
+//   node scripts/release.mjs --publicar [--confirmar vX.Y.Z]  # lo que corre el CI, con RELEASE_KEY
+//   node scripts/release.mjs --volver vX.Y.Z                  # devuelve el canal a una versión anterior
+//
+// La versión sale de los tags y de los commits. El commit de release no va a main: cuelga de él, con el
+// tag y el canal, y los dos se mueven en un solo push. Por eso no dispara otra release ni queda a medias.
 import {execFileSync} from 'node:child_process';
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
-import {dirname, join} from 'node:path';
+import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
-const ROOT = join(dirname(new URL(import.meta.url).pathname), '..');
-const PLUGIN = join(ROOT, '.claude-plugin/plugin.json');
-const CHANNEL = process.env.RSTACK_CHANNEL ?? 'vps-live';
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PLUGIN = '.claude-plugin/plugin.json';
+const CHANNEL = 'vps-live';
+// La misma lista de CONTRIBUTING.md: lo que mergea el dueño y nunca un agente.
+const ENFORCEMENT = /^(hooks\/|scripts\/(ael-[^/]*|architect-setup|architect|release)\.mjs$|vps\/sync\.sh$|\.github\/workflows\/)/;
+const VERSION = /^v(\d+)\.(\d+)\.(\d+)$/;
+
 const args = process.argv.slice(2);
-const flag = name => args.includes(name);
-const dryRun = flag('--dry-run');
-const tagOnly = flag('--tag-only');
-const merge = flag('--merge');
-const kind = flag('--major') ? '--major' : flag('--minor') ? '--minor' : '--patch';
+const option = name => (args.includes(name) ? args[args.indexOf(name) + 1] ?? '' : null);
+const confirmed = option('--confirmar');
+const back = option('--volver');
 
-const git = (...rest) => execFileSync('git', rest, {cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim();
-const say = message => console.log(message);
-const tag = version => `v${version}`;
-const version = () => JSON.parse(readFileSync(PLUGIN, 'utf8')).version;
-
-const exists = name => {
-  try {
-    git('rev-parse', '--verify', `refs/tags/${name}`);
-    return true;
-  } catch {
-    return false;
-  }
+const git = (...rest) => execFileSync('git', rest, {cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']}).trim();
+const commitOf = ref => git('rev-parse', `${ref}^{commit}`);
+const report = text => {
+  console.log(text);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n\n`);
 };
-
-const next = (current, how) => {
-  const [major, minor, patch] = current.split('.').map(Number);
-  if (how === '--major') return `${major + 1}.0.0`;
-  if (how === '--minor') return `${major}.${minor + 1}.0`;
-  return `${major}.${minor}.${patch + 1}`;
+const output = publishes => {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `publica=${publishes}\n`);
 };
-
-const moveChannel = head => {
-  let lease = '';
-  try {
-    lease = git('rev-parse', `refs/remotes/origin/${CHANNEL}`);
-  } catch {}
-  if (lease === head) {
-    say(`canal ${CHANNEL} ya apunta a ${head.slice(0, 7)}`);
-    return;
-  }
-  git('push', `--force-with-lease=${CHANNEL}:${lease}`, 'origin', `HEAD:${CHANNEL}`);
-  say(`canal ${CHANNEL} movido a ${head.slice(0, 7)}`);
-};
-
-git('fetch', '--tags', '--force', 'origin');
-
-if (tagOnly) {
-  const current = version();
-  const head = git('rev-parse', 'HEAD');
-  if (!exists(tag(current))) {
-    if (dryRun) {
-      say(`[dry-run] taggearía ${tag(current)} en ${head.slice(0, 7)}`);
-      process.exit(0);
-    }
-    git('tag', '-a', tag(current), '-m', tag(current));
-    git('push', 'origin', tag(current));
-    say(`tag ${tag(current)} publicado en ${head.slice(0, 7)}`);
-  } else if (git('rev-parse', `${tag(current)}^{commit}`) !== head) {
-    console.error(`${tag(current)} ya existe en otro commit: la rama release/ tiene que subir la versión de plugin.json.`);
-    process.exit(1);
-  } else {
-    say(`${tag(current)} ya estaba publicado en ${head.slice(0, 7)}`);
-  }
-  if (!dryRun) moveChannel(head);
-  process.exit(0);
-}
-
-const target = next(version(), kind);
-const branch = `release/${tag(target)}`;
-
-if (exists(tag(target))) {
-  console.error(`${tag(target)} ya existe. Probá con otra versión o revisá los tags.`);
+const fail = text => {
+  report(text);
+  if (process.env.GITHUB_ACTIONS) console.log(`::error::${text.split('\n')[0]}`);
   process.exit(1);
+};
+
+git('fetch', '--quiet', '--tags', '--force', 'origin', `+refs/heads/${CHANNEL}:refs/remotes/origin/${CHANNEL}`);
+const tags = git('tag', '--list', '--sort=-v:refname', 'v*').split('\n').filter(name => VERSION.test(name));
+const last = tags[0];
+if (!last) fail('No hay ningún tag vX.Y.Z del que partir.');
+const channel = commitOf(`refs/remotes/origin/${CHANNEL}`);
+const push = (...refs) => git('push', '--atomic', `--force-with-lease=refs/heads/${CHANNEL}:${channel}`, 'origin', ...refs);
+
+if ((confirmed || back) && process.env.GITHUB_ACTIONS && process.env.GITHUB_TRIGGERING_ACTOR !== process.env.GITHUB_REPOSITORY_OWNER) {
+  fail('Solo el dueño del repo puede confirmar una versión o volver a una anterior.');
 }
 
-if (dryRun) {
-  say(`[dry-run] rama ${branch}, bump ${version()} -> ${target}, PR${merge ? ' y merge' : ''}`);
+if (back !== null) {
+  if (!tags.includes(back)) fail(`${back || 'Sin versión'}: no es una versión publicada.`);
+  push(`+${commitOf(back)}:refs/heads/${CHANNEL}`);
+  report(`El canal \`${CHANNEL}\` volvió a ${back}. No sale nada más hasta que confirmes una versión.`);
   process.exit(0);
 }
 
-if (git('status', '--porcelain')) {
-  console.error('El árbol tiene cambios sin commitear: commitealos o guardalos antes de publicar.');
-  process.exit(1);
-}
-
-git('switch', '-c', branch);
-const manifest = JSON.parse(readFileSync(PLUGIN, 'utf8'));
-manifest.version = target;
-writeFileSync(PLUGIN, `${JSON.stringify(manifest, null, 2)}\n`);
-git('add', '.claude-plugin/plugin.json');
-git('commit', '-m', `chore(release): ${tag(target)}`);
-git('push', '-u', 'origin', branch);
-say(`rama ${branch} pusheada con ${tag(target)}`);
-
-const hasGh = (() => {
-  try {
-    execFileSync('gh', ['--version'], {stdio: 'ignore'});
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-if (!hasGh) {
-  say(`Abrí el PR a mano desde ${branch}; el merge dispara el release.`);
+if (confirmed && tags.includes(confirmed)) {
+  report(`${confirmed} ya está publicada: no hay nada que hacer.`);
   process.exit(0);
 }
 
-const body = `Publica ${tag(target)}. El merge dispara el workflow Release, que taggea el HEAD y mueve el canal \`${CHANNEL}\`; las VPS lo toman en su próxima corrida.`;
-const url = execFileSync('gh', ['pr', 'create', '--base', 'main', '--head', branch, '--title', `chore(release): ${tag(target)}`, '--body', body], {
-  cwd: ROOT,
-  encoding: 'utf8',
-}).trim();
-say(`PR abierto: ${url}`);
+const commits = git('log', '--no-merges', '--reverse', '--format=%s%x1f%b%x1e', `${last}..HEAD`)
+  .split('\x1e')
+  .map(entry => entry.trim())
+  .filter(Boolean)
+  .map(entry => {
+    const [subject, body = ''] = entry.split('\x1f');
+    const [, type = '', bang] = /^(\w+)(?:\([^)]*\))?(!)?:/.exec(subject) ?? [];
+    if (bang || /^BREAKING[ -]CHANGE:/m.test(body)) return {subject, level: 'major'};
+    if (type === 'feat') return {subject, level: 'minor'};
+    if (type === 'fix' || /^revert\b/i.test(subject)) return {subject, level: 'patch'};
+    return {subject, level: null};
+  });
+const has = level => commits.some(commit => commit.level === level);
+const level = ['major', 'minor', 'patch'].find(has);
 
-if (merge) {
-  // El ruleset de main exige `test`, y el check tarda unos segundos en aparecer en un PR nuevo.
-  const checkState = () => {
-    try {
-      const {statusCheckRollup} = JSON.parse(execFileSync('gh', ['pr', 'view', branch, '--json', 'statusCheckRollup'], {cwd: ROOT, encoding: 'utf8'}));
-      const test = statusCheckRollup.find(({name}) => name === 'test');
-      return test?.status === 'COMPLETED' ? test.conclusion : null;
-    } catch {
-      return null;
-    }
-  };
-  say('esperando el check `test`…');
-  const deadline = Date.now() + 15 * 60_000;
-  let state = checkState();
-  while (!state && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 10_000));
-    state = checkState();
-  }
-  if (state !== 'SUCCESS') {
-    console.error(`No mergeo: \`test\` ${state ? `terminó en ${state}` : 'no terminó en 15 minutos'}. El PR queda abierto: ${url}`);
-    process.exit(1);
-  }
-  execFileSync('gh', ['pr', 'merge', branch, '--squash', '--delete-branch'], {cwd: ROOT, stdio: 'inherit'});
-  say('PR mergeado: el CI está publicando');
+if (commits.length === 0 || (!level && !confirmed)) {
+  output(false);
+  report(commits.length ? `Nada para publicar solo desde ${last}: los cambios que hay salen con la próxima.` : `Todo lo que hay en main ya salió en ${last}.`);
+  process.exit(0);
 }
+
+const [major, minor, patch] = VERSION.exec(last).slice(1).map(Number);
+const target = {major: `v${major + 1}.0.0`, minor: `v${major}.${minor + 1}.0`}[level] ?? `v${major}.${minor}.${patch + 1}`;
+
+const section = (title, wanted) => {
+  const lines = commits.filter(commit => commit.level === wanted).map(commit => `- ${commit.subject}`);
+  return lines.length ? `${title}\n\n${lines.join('\n')}` : null;
+};
+const notes = [section('Cambios incompatibles', 'major'), section('Nuevo', 'minor'), section('Arreglos', 'patch'), section('Otros', null)]
+  .filter(Boolean)
+  .join('\n\n');
+
+const guarded = git('diff', '--name-only', '--no-renames', '-z', last, 'HEAD').split('\0').filter(path => ENFORCEMENT.test(path));
+const reasons = [
+  level === 'major' && 'Trae un cambio incompatible.',
+  guarded.length && `Cambia archivos que solo mergea el dueño: ${guarded.join(', ')}.`,
+  channel !== commitOf(last) && `El canal \`${CHANNEL}\` no está en ${last}: alguien volvió a una versión anterior.`,
+].filter(Boolean);
+
+if (confirmed && confirmed !== target) fail(`Confirmaste ${confirmed}, pero la versión que sigue es ${target}.\n\n${notes}`);
+if (reasons.length && !confirmed) {
+  output(false);
+  fail(`${target} espera la confirmación del dueño. No se publicó nada.
+
+${reasons.map(reason => `- ${reason}`).join('\n')}
+
+Para publicarla: \`gh workflow run release.yml -f confirmar=${target}\`
+
+${notes}`);
+}
+
+if (!args.includes('--publicar')) {
+  output(true);
+  report(`Saldría ${target}.\n\n${notes}`);
+  process.exit(0);
+}
+
+git('switch', '--quiet', '--detach');
+const manifest = JSON.parse(readFileSync(join(ROOT, PLUGIN), 'utf8'));
+manifest.version = target.slice(1);
+writeFileSync(join(ROOT, PLUGIN), `${JSON.stringify(manifest, null, 2)}\n`);
+git('commit', '--quiet', '-m', `chore(release): ${target}`, '--', PLUGIN);
+git('tag', '-a', '--cleanup=verbatim', target, '-m', `${target}\n\n${notes}\n`);
+try {
+  push(`refs/tags/${target}`, `+HEAD:refs/heads/${CHANNEL}`);
+} catch {
+  git('tag', '-d', target);
+  fail(`No se pudo publicar ${target}: el tag y el canal quedaron como estaban. Volvé a correr el workflow.`);
+}
+report(`Publicada ${target}. Las VPS la toman solas en su próxima corrida, cada 15 minutos.\n\n${notes}`);
