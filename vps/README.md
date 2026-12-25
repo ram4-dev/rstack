@@ -38,15 +38,7 @@ Cada 15 minutos, porque una corrida sin novedades cuesta un `curl` y un `git fet
 
 ## Cómo se publica
 
-No se taggea a mano: el workflow `Release` corre [`scripts/release.mjs`](../scripts/release.mjs) cuando se mergea un PR desde una rama `release/`. Taggea el HEAD y mueve el canal. Un PR común no publica nada.
-
-Para armar ese PR:
-
-```sh
-node scripts/release.mjs          # --minor, --major, --merge, --dry-run
-```
-
-Desde ese momento las VPS lo toman en la próxima corrida del cron, sin tocar ninguna. La skill [`deploy`](../skills/deploy/SKILL.md) es el procedimiento para un agente.
+Solo, al mergear a `main`: el workflow `Release` crea el tag y mueve el canal, y las VPS lo toman en la próxima corrida del cron, sin tocar ninguna. Qué sale y cómo se frena está en [CONTRIBUTING](../CONTRIBUTING.md#cómo-se-publica). La skill [`deploy`](../skills/deploy/SKILL.md) es el procedimiento para un agente.
 
 ## Antes de correrlo en una máquina que ya tiene config
 

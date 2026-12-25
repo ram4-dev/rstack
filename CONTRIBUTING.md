@@ -41,11 +41,11 @@ Si tenés Claude Code, corré también `claude plugin validate .`, que no está 
 
 ## Abrir la PR
 
-1. Trabajá en una rama de tu fork. No la llames `release/…`: ese prefijo es para publicar versiones.
+1. Trabajá en una rama de tu fork.
 2. Hacé un solo cambio por PR y actualizá la documentación que deje vieja.
-3. Usá un título como los del historial: `fix(ael): …`, `feat(skills): …`, `docs(readme): …`.
+3. Usá un título como los del historial: `fix(ael): …`, `feat(skills): …`, `docs(readme): …`. Del título sale la versión. Si rompe algo que otros usan, poné `!`: `feat(perfil)!: …`.
 4. En la descripción, contá por qué hace falta el cambio y cómo lo probaste. Si resuelve un issue, sumá `Closes #N`.
-5. No subas la versión de `plugin.json`: eso va en la PR de release.
+5. No subas la versión de `plugin.json`: en `main` dice siempre `0.0.0-dev`, y la real la pone la release.
 
 Si es tu primera contribución, el CI puede quedar esperando a que el dueño lo apruebe.
 
@@ -53,7 +53,25 @@ Si es tu primera contribución, el CI puede quedar esperando a que el dueño lo 
 
 Las PRs de afuera las revisa y mergea el dueño, [@ram4-dev](https://github.com/ram4-dev). También mergea él, y nunca un agente, todo lo que toca el enforcement: `hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` y `.github/workflows/`. Esos archivos hacen cumplir el flujo y llegan a todas las VPS.
 
-GitHub no deja mergear hasta que el check `test` del CI esté en verde. Mergear no publica. Tu cambio sale con la próxima [release](skills/deploy/SKILL.md).
+GitHub no deja mergear hasta que el check `test` del CI esté en verde.
+
+## Cómo se publica
+
+Al mergear a `main`, el workflow [`Release`](.github/workflows/release.yml) publica solo:
+
+- **`feat` y `fix`** salen a los 10 minutos, junto con lo que se haya mergeado mientras tanto. Lo demás (`docs`, `chore`, `test`…) sale con la siguiente.
+- **Esperan la confirmación del dueño** los cambios incompatibles y los del enforcement. La corrida queda en rojo y dice qué comando la confirma. Mientras tanto no sale nada más.
+- **Si algo falla**, la corrida queda en rojo y no se publica nada. Se reintenta con *Re-run jobs*, o sola con el próximo merge.
+
+Para frenar, solo el dueño:
+
+```sh
+gh workflow disable release.yml                    # apaga lo automático; con enable vuelve
+gh workflow run release.yml -f volver_a=v1.8.0     # las VPS vuelven a esa versión, y nada sale hasta confirmar
+gh workflow run release.yml -f confirmar=v1.9.1    # publica la versión que estaba esperando
+```
+
+Con el workflow apagado tampoco se puede volver atrás: si hacen falta las dos cosas, primero `volver_a`.
 
 ## Licencia
 

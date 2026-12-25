@@ -1,34 +1,34 @@
 name: Release
 
 on:
-  # El merge de una release es un push a main que cambia la versión. Con el evento de la PR, GitHub no entrega RELEASE_KEY.
   push:
     branches: [main]
-    paths: [.claude-plugin/plugin.json]
   workflow_dispatch:
+    inputs:
+      confirmar:
+        description: Versión que espera confirmación (ej. v2.0.0)
+      volver_a:
+        description: Versión anterior a la que vuelve el canal (ej. v1.8.0)
 
 permissions:
   contents: read
-  pull-requests: read
+  checks: read
 
+# Los pushes van de a uno. Lo manual va aparte, para que un merge no lo saque de la cola.
 concurrency:
-  group: release
+  group: release-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # RELEASE_KEY solo se entrega a corridas de main, y es lo único que puede mover vps-live.
     environment: release
+    env:
+      CONFIRMAR: ${{ inputs.confirmar }}
+      VOLVER_A: ${{ inputs.volver_a }}
     steps:
-      - name: Solo publica una PR de release/
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.merged_at and .base.ref == "main") | .head.ref' | grep -q '^release/' \
-            || { echo "::error::La versión cambió fuera de una PR de release/: no se publica."; exit 1; }
-
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -39,20 +39,43 @@ jobs:
         with:
           node-version: 22
 
-      - name: Git identity
+      - name: Volver a una versión anterior
+        if: inputs.volver_a != ''
+        run: node scripts/release.mjs --volver "$VOLVER_A"
+
+      - name: Ver si hay algo para publicar
+        id: plan
+        if: inputs.volver_a == ''
+        run: node scripts/release.mjs ${CONFIRMAR:+--confirmar "$CONFIRMAR"}
+
+      - name: Esperar 10 minutos, para juntar los merges seguidos
+        if: steps.plan.outputs.publica == 'true' && github.event_name == 'push'
+        run: |
+          sleep 600
+          git fetch --quiet origin main
+          git checkout --quiet --detach origin/main
+
+      - name: Esperar que el CI de ese commit esté en verde
+        if: steps.plan.outputs.publica == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          for _ in $(seq 80); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=test" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")][0].conclusion // ""' || true)
+            case "$result" in
+              success) exit 0 ;;
+              '') sleep 15 ;;
+              *) echo "::error::No se publica: el check test de $sha terminó en $result."; exit 1 ;;
+            esac
+          done
+          echo "::error::No se publica: el check test de $sha no terminó en 20 minutos."
+          exit 1
+
+      - name: Publicar
+        if: steps.plan.outputs.publica == 'true'
         run: |
           git config user.name "rstack release"
           git config user.email "release@users.noreply.github.com"
-
-      - name: Tag and move the channel
-        run: node scripts/release.mjs --tag-only
-
-      - name: Summary
-        run: |
-          {
-            echo "### rstack publicado"
-            echo
-            echo "- versión: \`$(node -p "require('./.claude-plugin/plugin.json').version")\`"
-            echo "- canal \`vps-live\`: \`$(git rev-parse --short HEAD)\`"
-            echo "- las VPS lo toman en la próxima corrida del cron"
-          } >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release.mjs --publicar ${CONFIRMAR:+--confirmar "$CONFIRMAR"}

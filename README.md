@@ -258,8 +258,8 @@ TLC necesita Java y lo instala con `mise`; Lean 4 necesita `lean` y `lake` en la
    claude plugin validate .                 # no corre en el CI
    ```
 
-2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR. GitHub no deja mergear una hasta que el check `test` del CI esté en verde. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS en la próxima corrida. La release que publica cambios así también la mergea el dueño.
-3. Para publicar, `node scripts/release.mjs`: sube la versión, crea `release/vX.Y.Z` y abre el PR. Al mergearlo, el workflow [`Release`](.github/workflows/release.yml) taggea el HEAD y mueve el canal `vps-live`, y las VPS lo toman solas. Un PR común no publica nada.
+2. Abrí la PR. `main` no acepta pushes directos: el ruleset exige PR. GitHub no deja mergear una hasta que el check `test` del CI esté en verde. Si el PR toca el enforcement (`hooks/`, `scripts/ael-*.mjs`, `scripts/architect-setup.mjs`, `scripts/architect.mjs`, `scripts/release.mjs`, `vps/sync.sh` o `.github/workflows/`), lo mergea el dueño y no un agente: esos archivos son lo que hace cumplir el flujo y llegan a todas las VPS. La release que publica cambios así espera que el dueño la confirme.
+3. Publicar es automático: al mergear un `feat` o un `fix`, el workflow [`Release`](.github/workflows/release.yml) crea el tag y mueve el canal `vps-live`, y las VPS lo toman solas. Qué espera confirmación y cómo se frena está en [CONTRIBUTING](CONTRIBUTING.md#cómo-se-publica).
 
 `vps-live` está protegida: solo la mueve ese workflow, con la clave `RELEASE_KEY` del entorno `release`. Un push directo se rechaza, también con la cuenta del dueño.
 
