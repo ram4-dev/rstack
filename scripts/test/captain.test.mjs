@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CLIENTS, agentName, askHint, captainHost, checkAgentName, clientAgent} from '../captain.mjs';
 import {parseConfig} from '../dispatch-config.mjs';
+import './tmp.mjs';
 
 const config = (...captains) => parseConfig(JSON.stringify({
   machines: {obrador: {roles: ['worker']}, ...Object.fromEntries(captains.map(name => [name, {roles: ['captain']}]))},

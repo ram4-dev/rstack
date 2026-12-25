@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { extractFacts } from "../lean/run.ts";
+import "./tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, "lean-corpus");
@@ -180,7 +181,7 @@ for (const [sig, expectedCode] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],
 ] as const) {
-  test(`lean CLI cleans up child group and writes nothing on ${sig} (exit ${expectedCode})`, async () => {
+  test(`lean CLI cleans up child group and writes nothing on ${sig} (exit ${expectedCode})`, async (t) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-sig-"));
     try {
       const leanPath = path.join(tmp, "Slow.lean");
@@ -196,6 +197,7 @@ for (const [sig, expectedCode] of [
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, STATECHART_LEAN_EXTRACT_CMD: fakeExtractor },
       });
+      t.after(() => child.kill());
 
       const stderrChunks: string[] = [];
       child.stderr.setEncoding("utf8");

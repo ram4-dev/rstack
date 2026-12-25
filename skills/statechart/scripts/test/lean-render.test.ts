@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import fc from "fast-check";
 import { encodeText, renderFlow } from "../lean/backends/mermaid.ts";
 import type { Flow, FlowShape } from "../lean/ir.ts";
+import "./tmp.ts";
 
 type RenderFn = (
   text: string,

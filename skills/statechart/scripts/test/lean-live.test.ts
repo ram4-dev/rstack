@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileLean } from "../lean/pipeline.ts";
 import { extractFacts, extractFactsBatch } from "../lean/run.ts";
+import "./tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, "lean-corpus");

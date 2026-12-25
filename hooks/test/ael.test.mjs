@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {aelAcceptance,decideAel} from '../ael.mjs';
 import {ALLOWED,DIR,RECEIPT,SIGNATURE,fingerprint,readReceipt,repoId,signReceipt,signingCapability,treeHash,verifyReceipt} from '../spec-sign.mjs';
+import '../../scripts/test/tmp.mjs';
 
 const bash=command=>({tool_name:'Bash',tool_input:{command}});
 const acceptance=command=>aelAcceptance(bash(command));
