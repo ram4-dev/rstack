@@ -11,6 +11,7 @@ import type { Graph } from "../ir.ts";
 import { walk } from "../passes/reach.ts";
 import { project } from "../pipeline.ts";
 import { fuzz, type Html, type Mermaid, type Render } from "./labels.ts";
+import "./tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const charts = [];

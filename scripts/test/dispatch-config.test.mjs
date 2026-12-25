@@ -5,6 +5,7 @@ import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {candidates, configPath, loadConfig, parseConfig, warnings} from '../dispatch-config.mjs';
+import './tmp.mjs';
 
 const SCRIPT = join(import.meta.dirname, '..', 'dispatch-config.mjs');
 const EXAMPLE = join(import.meta.dirname, '../../config/dispatch.example.json');

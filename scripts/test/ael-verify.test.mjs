@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {verify} from '../ael-verify.mjs';
 import {ALLOWED, DIR, RECEIPT, SIGNATURE, signReceipt} from '../../hooks/spec-sign.mjs';
+import './tmp.mjs';
 
 function key(dir, name) {
   const path = join(dir, `${name}_key`);

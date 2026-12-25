@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {delimiter, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {PROBE, parseLoad, parseSessions, rank} from '../machine-load.mjs';
+import './tmp.mjs';
 
 const GB = 1024 ** 2;
 const SCRIPT = fileURLToPath(new URL('../machine-load.mjs', import.meta.url));
