@@ -346,9 +346,13 @@ if ((cap > 0)) && command -v systemd-run >/dev/null; then
 	if [[ $got == $((cap * 1048576)) ]]; then
 		scope=heavy-turn-$$.scope
 		# El que envuelve al comando anota, al final, si el kernel mató algo: después el cgroup ya no está.
+		# Sin programas de afuera: al pasarse del tope systemd corta todo lo del cgroup, y a este solo lo salva su trap.
 		# shellcheck disable=SC2016
-		run+=("${system[@]}" "--unit=$scope" -- sh -c 'out=$1; shift; trap : TERM INT HUP; "$@"; code=$?
-			sed -n "s/^oom_kill //p" "/sys/fs/cgroup$(sed -n s/^0:://p /proc/self/cgroup)/memory.events" >"$out" 2>/dev/null; exit $code' sh "${mine:+${mine/t-/e-}}")
+		run+=("${system[@]}" "--unit=$scope" -- sh -c 'out=$1; shift; trap : TERM INT HUP
+			while IFS= read -r at; do case $at in 0::*) at=/sys/fs/cgroup${at#0::}/memory.events; break ;; esac; done </proc/self/cgroup
+			"$@"; code=$?
+			while read -r what times; do [ "$what" != oom_kill ] || echo "$times"; done <"$at" >"$out" 2>/dev/null
+			exit $code' sh "${mine:+${mine/t-/e-}}")
 		[[ -n $mine ]] || run[${#run[@]}-1]=/dev/null
 		((${#dies[@]})) && run+=("${dies[@]}")
 	fi
@@ -490,7 +494,7 @@ if [[ $ended == time && -z $cut ]]; then
 	else say "  $(again --time $((most * 2 / 60 + 1))m "$@")"; fi
 	exit 124
 fi
-if [[ -z $cut ]] && ((code != 0 && cap > 0)) && { [[ $ended == memory ]] || [[ ${killed:-0} =~ ^[1-9] ]]; }; then
+if [[ -z $cut ]] && ((code != 0 && cap > 0)) && { [[ $ended == memory ]] || [[ ${killed:-0} =~ ^[1-9] ]] || [[ -n $scope && -z $killed && $code == 137 ]]; }; then
 	# Con el tope del kernel no llega a pasarse: lo que usó es el tope.
 	((peak < cap)) && peak=$cap
 	say "lo cortó su tope de memoria: llegó a usar $(size "$peak") y el tope era de $(size "$cap")"
