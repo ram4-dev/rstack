@@ -23,6 +23,11 @@ const MACHINE = /^[a-z0-9][a-z0-9-]*$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 // Los repos sin línea propia y el trabajo que no nombra ninguno.
 const OTHERS = '*/*';
+// Lo que vale si la config no lo dice: sin un mínimo, una máquina se queda sin memoria. Un 0 lo apaga.
+export const MIN_FREE = {ramGb: 1.5, diskGb: 3};
+// Solo los usa el balanceador de Pi Roam, que mide el swap y la espera de CPU, y tiene cola.
+export const MAX = {swapPercent: 50, cpuWaitPercent: 60};
+export const QUEUE = {hours: 24, pauseSeconds: 60};
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const byRole = (config, role) => config.machines.filter(machine => machine.roles.includes(role));
@@ -69,20 +74,33 @@ export function parseConfig(text) {
     }
     return value;
   };
-  const number = (value, where) => {
-    if (value === undefined) return null;
-    if (typeof value !== 'number' || value < 0) problems.push(`${where}: tiene que ser un número mayor o igual a 0`);
-    return value;
+  // Los números de un objeto opcional; lo que no dice sale de `base`.
+  const numbers = (value, where, base, most = Infinity) => {
+    const given = object(value ?? {}, where, Object.keys(base));
+    return Object.fromEntries(Object.entries(base).map(([key, usual]) => {
+      const number = given[key];
+      if (number === undefined) return [key, usual];
+      if (typeof number !== 'number' || number < 0 || number > most) problems.push(`${where}.${key}: tiene que ser un número ${most === Infinity ? 'mayor o igual a 0' : `de 0 a ${most}`}`);
+      return [key, number];
+    }));
   };
 
-  const root = object(raw, 'config', ['machines', 'minFree', 'verifier', 'repos']);
+  const root = object(raw, 'config', ['machines', 'minFree', 'max', 'queue', 'verifier', 'repos']);
+  const minFree = numbers(root.minFree, 'minFree', MIN_FREE);
+  const max = numbers(root.max, 'max', MAX, 100);
+  const queue = numbers(root.queue, 'queue', QUEUE);
+  if (queue.hours === 0) problems.push('queue.hours: tiene que ser mayor a 0');
   const machines = Object.entries(object(root.machines, 'machines')).map(([name, value]) => {
     const where = `machines.${name}`;
-    const {roles, maxSessions} = object(value, where, ['roles', 'maxSessions']);
+    const {roles, maxSessions, minFree: ownFree, max: ownMax} = object(value, where, ['roles', 'maxSessions', 'minFree', 'max']);
     if (!MACHINE.test(name)) problems.push(`${where}: el nombre lleva minúsculas, números y guiones`);
     const valid = Array.isArray(roles) && roles.length > 0 && roles.every(role => ROLES.includes(role));
     if (!valid) problems.push(`${where}.roles: tiene que ser una lista con ${ROLES.join(', ')}`);
-    const machine = {name, roles: valid ? roles : [], maxSessions: maxSessions ?? null};
+    const machine = {
+      name, roles: valid ? roles : [], maxSessions: maxSessions ?? null,
+      ...(ownFree === undefined ? {} : {minFree: numbers(ownFree, `${where}.minFree`, minFree)}),
+      ...(ownMax === undefined ? {} : {max: numbers(ownMax, `${where}.max`, max, 100)}),
+    };
     if (maxSessions !== undefined) {
       if (!Number.isInteger(maxSessions) || maxSessions < 1) problems.push(`${where}.maxSessions: tiene que ser un entero mayor a 0`);
       if (valid && !roles.some(role => SESSIONS.includes(role))) problems.push(`${where}.maxSessions: solo aplica a los roles ${SESSIONS.join(' y ')}`);
@@ -91,8 +109,6 @@ export function parseConfig(text) {
   });
   if (isObject(root.machines) && !machines.length) problems.push('machines: tiene que haber al menos una');
 
-  const {ramGb, diskGb} = object(root.minFree ?? {}, 'minFree', ['ramGb', 'diskGb']);
-  const minFree = {ramGb: number(ramGb, 'minFree.ramGb'), diskGb: number(diskGb, 'minFree.diskGb')};
   const {separateMachine = false} = object(root.verifier ?? {}, 'verifier', ['separateMachine']);
   if (typeof separateMachine !== 'boolean') problems.push('verifier.separateMachine: tiene que ser true o false');
 
@@ -114,7 +130,7 @@ export function parseConfig(text) {
   }
 
   if (problems.length) throw new Error(problems.map(problem => `  - ${problem}`).join('\n'));
-  return {machines, minFree, separateMachine, repos};
+  return {machines, minFree, max, queue, separateMachine, repos};
 }
 
 // Las máquinas que pueden tomar un rol, en el orden de la config. Un repo sin excepción usa
@@ -132,8 +148,10 @@ export function candidates(config, {role, repo, complexity, worker} = {}) {
     .filter(machine => !limits || limits.has(machine.name))
     .filter(machine => !limits || !complexity || COMPLEXITIES.indexOf(complexity) <= COMPLEXITIES.indexOf(limits.get(machine.name)))
     .filter(machine => !(role === 'verifier' && config.separateMachine && machine.name === worker))
-    .map(({name, maxSessions}) => ({
+    .map(({name, maxSessions, minFree}) => ({
       name,
+      // El suyo, si lo tiene; si no, vale el de la config.
+      ...(SESSIONS.includes(role) && minFree ? {minFree} : {}),
       ...(SESSIONS.includes(role) ? {maxSessions} : {}),
       ...(role === 'captain' ? {} : {maxComplexity: limits?.get(name) ?? 'high'}),
     }));

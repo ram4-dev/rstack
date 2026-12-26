@@ -52,14 +52,15 @@ export function rank(machines, {minFree, sessions, measured}) {
   if (uncounted.length) throw new Error(`Falta contar las sesiones activas de ${uncounted.map(({name}) => name).join(', ')}: pasalas con --sessions, sumando las de todos los Captains.`);
   const available = [];
   const discarded = [];
-  for (const {name, maxSessions} of machines) {
+  for (const {name, maxSessions, minFree: own} of machines) {
+    const {ramGb: ram, diskGb: disk} = own ?? minFree;
     const load = measured.get(name);
     const count = sessions.get(name);
     const reasons = [];
     if (maxSessions !== null && count >= maxSessions) reasons.push(`está en su tope: ${count} de ${maxSessions} sesiones`);
     if (!load) reasons.push('no respondió la medición');
-    if (load && minFree.ramGb !== null && load.ramGb < minFree.ramGb) reasons.push(`le quedan ${round(load.ramGb)} GB de RAM y el mínimo es ${minFree.ramGb}`);
-    if (load && minFree.diskGb !== null && load.diskGb < minFree.diskGb) reasons.push(`le quedan ${round(load.diskGb)} GB de disco y el mínimo es ${minFree.diskGb}`);
+    if (load && ram !== null && load.ramGb < ram) reasons.push(`le quedan ${round(load.ramGb)} GB de RAM y el mínimo es ${ram}`);
+    if (load && disk !== null && load.diskGb < disk) reasons.push(`le quedan ${round(load.diskGb)} GB de disco y el mínimo es ${disk}`);
     if (reasons.length) discarded.push({name, reasons});
     else available.push({name, loadPerCore: load.load / load.cores, cores: load.cores, ramGb: round(load.ramGb), diskGb: round(load.diskGb), sessions: count ?? null, maxSessions});
   }

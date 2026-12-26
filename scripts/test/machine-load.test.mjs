@@ -42,6 +42,16 @@ test('discards a machine that is full, short on RAM or disk, or silent, and says
   assert.match(discarded[3].reasons[0], /no respondió/);
 });
 
+test('a machine with its own minimum is held to it', () => {
+  const {available, discarded} = rank([{...machine('grande'), minFree: {ramGb: 8, diskGb: 3}}, machine('chica')], {
+    minFree: {ramGb: 1.5, diskGb: 3},
+    sessions: new Map(),
+    measured: measured({grande: line(8, 0, 6, 90), chica: line(8, 0, 6, 90)}),
+  });
+  assert.deepEqual(available.map(({name}) => name), ['chica']);
+  assert.match(discarded[0].reasons[0], /quedan 6 GB de RAM y el mínimo es 8/);
+});
+
 test('a machine with a limit needs its sessions counted', () => {
   assert.throws(() => rank([machine('taller', 4)], {minFree: none, sessions: new Map(), measured: new Map()}), /taller/);
   assert.throws(() => parseSessions('taller=dos'), /--sessions/);

@@ -1,138 +1,464 @@
 #!/usr/bin/env bash
-# Corre un comando pesado (una suite, un build, ael) cuando le toca su turno en esta máquina.
-# Uso: heavy-turn [--turns N] [--memory TAMAÑO|none] [--wait SEGUNDOS] [--] comando [argumentos...]
+# Corre un comando pesado (una suite, un build, ael) cuando entra en la memoria de esta máquina, y con un tope.
+# Uso: heavy-turn [--mem TAMAÑO] [--time DURACIÓN|none] [--wait SEGUNDOS] [--turns N] [--] comando [argumentos...]
 #      heavy-turn --status
-# docs/heavy-turn.md explica cada opción. No depende de nada fuera de bash, util-linux y, para el tope de memoria, systemd.
+# docs/heavy-turn.md explica cada opción. Un solo archivo, sin dependencias: bash (también el 3.2 de macOS), flock o
+# perl para los turnos y, para el tope que pone el kernel, systemd.
 set -u
 
 say() { printf 'heavy-turn: %s\n' "$*" >&2; }
 die() { say "$*"; exit 64; }
 usage() { sed -n '3,4s/^# //p' "$0" >&2; exit 64; }
-whole() { [[ $1 =~ ^[0-9]+$ ]] || die "$2 tiene que ser un número entero: $1"; }
+whole() { [[ $1 =~ ^[0-9]{1,9}$ ]] || die "$2 tiene que ser un número entero: $1"; }
+# Megas, en palabras: 1536 -> 1.5G.
+size() { if (($1 < 1024)); then printf '%sM' "$1"; else printf '%s.%sG' $(($1 / 1024)) $(($1 % 1024 * 10 / 1024)); fi; }
+ago() { if (($1 < 120)); then printf '%s s' "$1"; else printf '%s min' $(($1 / 60)); fi; }
 
-# Los turnos salen de la máquina: uno cada 4 núcleos y 8 GB. Dos suites de 3 GB no entran en una de 8 GB.
+# De un tamaño como 5G a megas, para arriba. Sin letra son bytes, como en systemd.
+megas() {
+	[[ $1 =~ ^([0-9]{1,12})([KMG]?)$ ]] || return 1
+	local n=$((10#${BASH_REMATCH[1]}))
+	case ${BASH_REMATCH[2]} in G) n=$((n * 1024)) ;; M) ;; K) n=$(((n + 1023) / 1024)) ;; *) n=$(((n + 1048575) / 1048576)) ;; esac
+	printf '%s' "$n"
+}
+seconds() {
+	[[ $1 == none ]] && { printf 0; return; }
+	[[ $1 =~ ^([0-9]{1,7})([smh]?)$ ]] || return 1
+	local n=$((10#${BASH_REMATCH[1]}))
+	case ${BASH_REMATCH[2]} in h) n=$((n * 3600)) ;; m) n=$((n * 60)) ;; esac
+	((n > 0)) && printf '%s' "$n"
+}
+
+# Memoria total y disponible, en megas. HEAVY_TURN_MEMINFO es para las pruebas: una máquina de mentira.
+mac=
+[[ -z ${HEAVY_TURN_MEMINFO:-} && $(uname -s) == Darwin ]] && mac=1
+memory_now() {
+	if [[ -n $mac ]]; then
+		total=$(($(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1048576))
+		avail=$(vm_stat 2>/dev/null | awk '/page size of/ {size = $8} /^Pages (free|inactive|speculative)/ {gsub(/[.]/, "", $NF); pages += $NF} END {printf "%d", pages * size / 1048576}')
+	else
+		read -r total avail < <(awk '/^MemTotal:/ {t = $2} /^MemAvailable:/ {a = $2} END {printf "%d %d\n", t / 1024, a / 1024}' "${HEAVY_TURN_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+	fi
+	[[ ${total:-} =~ ^[0-9]+$ ]] || total=0
+	[[ ${avail:-} =~ ^[0-9]+$ ]] || avail=0
+}
+memory_now
+
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-total_mb=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
-total_mb=${total_mb:-0}
-by_memory=$(((total_mb + 1024) / 8192))
-turns=$((cores / 4 < by_memory ? cores / 4 : by_memory))
-turns=${HEAVY_TURN_TURNS:-$((turns < 1 ? 1 : turns))}
+# Los que no dicen cuánto necesitan: uno cada 4 núcleos y 8 GB.
+by_memory=$(((total + 1024) / 8192))
+alone=$((cores / 4 < by_memory ? cores / 4 : by_memory))
+alone=$((alone < 1 ? 1 : alone))
+at_once=$((cores / 2 < 2 ? 2 : cores / 2))
+# Lo que queda siempre libre para el resto de la máquina: 1,5 GB, o un décimo si es más.
+floor=$((total / 4 < 1536 ? total / 4 : 1536))
+floor=$((total / 10 > floor ? total / 10 : floor))
+# Lo que se reserva para quien no lo dice.
+prudent=$((total / 4 < 4096 ? total / 4 : 4096))
+
+turns=${HEAVY_TURN_TURNS:-}
 memory=${HEAVY_TURN_MEMORY:-auto}
 limit=${HEAVY_TURN_WAIT:-0}
-status=0
+longest=${HEAVY_TURN_TIME:-60m}
+patience=${HEAVY_TURN_PATIENCE:-600}
+show= new=
 
 while (($#)); do
 	case $1 in
-	--turns | --memory | --wait)
+	--turns | --memory | --mem | --wait | --time)
 		(($# > 1)) || usage
-		case $1 in --turns) turns=$2 ;; --memory) memory=$2 ;; --wait) limit=$2 ;; esac
+		case $1 in
+		--turns) turns=$2 ;;
+		--memory) memory=$2 ;;
+		--mem) memory=$2 new=$1 ;;
+		--wait) limit=$2 ;;
+		--time) longest=$2 new=$1 ;;
+		esac
 		shift 2
 		;;
-	--status) status=1; shift ;;
+	--status | --report) show=${1#--}; shift ;;
 	--) shift; break ;;
 	-*) usage ;;
 	*) break ;;
 	esac
 done
-whole "$turns" --turns
+if [[ -n $turns ]]; then
+	whole "$turns" --turns
+	turns=$((10#$turns))
+	((turns > 0)) || die "--turns tiene que ser 1 o más"
+	alone=$turns at_once=$turns
+fi
 whole "$limit" --wait
-((turns > 0)) || die "--turns tiene que ser 1 o más"
-[[ $memory == auto || $memory == none || $memory =~ ^[0-9]+[KMG]?$ ]] || die "--memory es un tamaño como 3G, o none: $memory"
+limit=$((10#$limit))
+whole "$patience" HEAVY_TURN_PATIENCE
+most=$(seconds "$longest") || die "--time es una duración como 90m o 2h, o none: $longest"
+need=0
+if [[ $memory != auto && $memory != none ]]; then
+	need=$(megas "$memory") && ((need > 0)) || die "--mem es un tamaño como 3G: $memory"
+fi
 
-# Un turno por archivo, el mismo para todos los usuarios. /run/lock no cambia con PrivateTmp ni se limpia solo.
+# El hook que cuida las firmas de ael lee estas llamadas y solo conoce --turns, --memory y --wait: con otra opción
+# adelante no vería qué se corre.
+is_ael() {
+	local word
+	for word; do [[ $word =~ (^|[[:space:]/\"\'\;\&\|\(])ael($|[[:space:]\"\'\;\&\|\)]) ]] && return 0; done
+	return 1
+}
+if [[ -n $new ]] && is_ael "$@"; then
+	die "con ael, $new no va: usá --memory TAMAÑO, que hace lo mismo, y HEAVY_TURN_TIME para el tiempo"
+fi
+
+# --- La carpeta de los turnos -------------------------------------------------------------------------------------
+# Un archivo t-N por pedido, en orden de llegada, que su dueño tiene bloqueado mientras vive: si muere, aunque sea con
+# KILL, el kernel lo suelta y deja de contar. Lo que dice el archivo se lee solo si está bloqueado. `lock` se toma un
+# instante, para mirar y decidir de a uno. /run/lock no cambia con PrivateTmp ni se limpia solo.
 dir=${HEAVY_TURN_DIR:-}
 if [[ -z $dir ]]; then
 	if [[ -d /run/lock && -w /run/lock ]]; then dir=/run/lock/heavy-turn; else dir=/tmp/heavy-turn; fi
 fi
-
-# Quién tiene el turno $1: lo anota al tomarlo. Que esté tomado lo dice solo el kernel, nunca esta nota.
-holder() {
-	local pid since
-	read -r pid since <"$dir/turn-$1" 2>/dev/null
-	[[ -n ${since:-} ]] && printf 'pid %s, hace %s s' "$pid" "$(($(date +%s) - since))"
+tool=
+if command -v flock >/dev/null; then tool=flock; elif command -v perl >/dev/null; then tool=perl; fi
+# Bloquea el archivo abierto en $1; $2: x, para uno solo, o s, compartido; $3: cuántos segundos espera.
+lock() {
+	if [[ $tool == flock ]]; then flock "-$2" -w "$3" "$1"
+	else
+		perl -e 'open(my $f, "<&=", $ARGV[0]) or exit 1; my $m = ($ARGV[1] eq "x" ? 2 : 1) | 4;
+			for (my $n = $ARGV[2] * 20; !flock($f, $m); $n--) { exit 1 if $n <= 0; select(undef, undef, undef, 0.05) }' "$1" "$2" "$3"
+	fi 2>/dev/null
 }
-taken() { [[ -e $dir/turn-$1 ]] && command -v flock >/dev/null && ! flock -n 8 8<"$dir/turn-$1"; }
-
-if ((status)); then
-	for ((i = 1; i <= turns; i++)); do
-		if taken "$i"; then who=$(holder "$i"); else who=libre; fi
-		printf 'turno %s de %s: %s\n' "$i" "$turns" "${who:-tomado}"
+enter() {
+	[[ -e $dir/lock ]] || (umask 0; : >>"$dir/lock") 2>/dev/null
+	while :; do
+		{ exec 7<"$dir/lock"; } 2>/dev/null || return 1
+		lock 7 x 10 && return 0
+		exec 7<&-
+		say "la carpeta de turnos está ocupada: sigo probando"
 	done
-	exit 0
-fi
+}
+leave() { exec 7<&-; }
+alive() {
+	{ exec 6<"$1"; } 2>/dev/null || return 1
+	if lock 6 s 0; then exec 6<&-; return 1; fi
+	exec 6<&-
+}
+
+# Los pedidos vivos, en orden, en listas paralelas. Otro usuario puede escribir ahí: solo entra lo que es un número.
+scan() {
+	jobs=0
+	local path a b c d e f g h
+	for path in "$dir"/t-*; do
+		[[ $path =~ /t-[0-9]{9}$ && $path != "${mine:-}" ]] || continue
+		if ! alive "$path"; then rm -f "$path" "${path/t-/e-}" "${path/t-/w-}" 2>/dev/null; continue; fi
+		IFS=$'\t' read -r a b c d e f g h <"$path" 2>/dev/null
+		[[ $a =~ ^(run|wait)$ && "$b$c$d$e$f" =~ ^[0-9]+$ && $g =~ ^[ud]$ ]] || continue
+		j_state[jobs]=$a j_pid[jobs]=$b j_since[jobs]=$c j_reserve[jobs]=$d j_cap[jobs]=$e j_used[jobs]=$f j_kind[jobs]=$g
+		j_name[jobs]=${h//[^[:alnum:] ._:@\/-]/} j_path[jobs]=$path
+		jobs=$((jobs + 1))
+	done
+}
+# Cómo se llama un pedido para los demás: el programa y su primera palabra, nunca los argumentos, que pueden ser secretos.
+name_of() {
+	local first=${1##*/} second=${2:-}
+	[[ $second =~ ^[a-zA-Z][a-zA-Z0-9:_-]{0,24}$ ]] && first="$first $second"
+	printf '%s' "${first:0:60}"
+}
+
+report() {
+	local i now where
+	now=$(date +%s)
+	jobs=0
+	if [[ -n $tool && -e $dir/lock ]] && enter; then scan; leave; fi
+	if [[ $show == report ]]; then
+		printf 'heavy-turn\t1\t%s\t%s\t%s\n' "$total" "$avail" "$floor"
+		for ((i = 0; i < jobs; i++)); do
+			where=$(readlink "/proc/${j_pid[i]}/cwd" 2>/dev/null) ||
+				where=$(lsof -a -p "${j_pid[i]}" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+			printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${j_state[i]}" "${j_pid[i]}" $((now - j_since[i])) "${j_reserve[i]}" "${j_cap[i]}" "${j_used[i]}" "${j_kind[i]}" "${j_name[i]}" "${where:--}"
+		done
+		return
+	fi
+	printf 'memoria: %s en total, %s disponibles; %s quedan siempre libres\n' "$(size "$total")" "$(size "$avail")" "$(size "$floor")"
+	local running=0
+	for ((i = 0; i < jobs; i++)); do
+		if [[ ${j_state[i]} == run ]]; then
+			running=1
+			printf 'corre    pid %s, %s, hace %s: usa %s, ' "${j_pid[i]}" "${j_name[i]}" "$(ago $((now - j_since[i])))" "$(size "${j_used[i]}")"
+			if ((j_cap[i] > 0)); then printf 'tope %s' "$(size "${j_cap[i]}")"; else printf 'sin tope'; fi
+		else
+			printf 'espera   pid %s, %s, hace %s: ' "${j_pid[i]}" "${j_name[i]}" "$(ago $((now - j_since[i])))"
+			printf 'necesita %s' "$(size "${j_reserve[i]}")"
+		fi
+		if [[ ${j_kind[i]} == u ]]; then printf ' (no dijo --mem)\n'; else printf '\n'; fi
+	done
+	((running)) || printf 'libre: no corre nada\n'
+	[[ -n $tool ]] || printf 'sin flock ni perl: acá no hay turnos\n'
+}
+if [[ -n $show ]]; then report; exit 0; fi
 (($#)) || usage
 
 # Dentro de un turno ya tomado, otro pedido esperaría para siempre a su propio padre.
 if [[ -n ${HEAVY_TURN_HELD:-} ]]; then exec "$@"; fi
 
-held=
-if ! command -v flock >/dev/null; then
-	say "falta flock (util-linux): corro sin esperar turno"
+kind=d reserve=$need cap=$need
+if ((need == 0)); then kind=u reserve=$prudent cap=0; fi
+if ((total > 0 && need + floor > total)); then
+	say "no corrí nada: $(size "$need") no entran nunca acá, que tiene $(size "$total") y deja $(size "$floor") libres"
+	for ((big = 2; big * 1024 - (big * 102 > 1536 ? big * 102 : 1536) < need; big++)); do :; done
+	say "corrélo en una máquina de ${big}G o más: en Pi Roam, abrí la sesión con ramGb y el Balancer elige una"
+	exit 69
+fi
+
+mine= shared=
+name=$(name_of "$@")
+note() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$$" "$2" "$reserve" "$cap" "$3" "$kind" "$name" 1<>"$mine"; } 2>/dev/null
+
+# ¿Entra uno que necesita $2 y es de la clase $1? Si no, `why` dice qué falta.
+fits() {
+	local free=$room
+	[[ $1 == u ]] && free=$room_all
+	why=
+	if ((running >= at_once)); then why=slots
+	elif [[ $1 == u ]] && ((others >= alone)); then why=turn
+	elif ((total > 0 && $2 > free)); then why=memory; fi
+	[[ -z $why ]]
+}
+admit() { # clase, reserva, tope
+	local all=$(($3 > $2 ? $3 : $2))
+	running=$((running + 1)) room=$((room - $2)) room_all=$((room_all - all))
+	[[ $1 == u ]] && others=$((others + 1))
+	return 0
+}
+# Mira la máquina y a los demás, y decide si ahora me toca. `room` es lo que queda por encima del mínimo una vez que
+# los que corren gasten lo que reservaron; `room_all`, si además gastan todo su tope.
+my_turn() {
+	local i left now
+	now=$(date +%s)
+	memory_now
+	scan
+	running=0 others=0 spent=0 ahead=0 blocker=
+	room=$((avail - floor)) room_all=$((avail - floor))
+	for ((i = 0; i < jobs; i++)); do
+		[[ ${j_state[i]} == run ]] || continue
+		admit "${j_kind[i]}" 0 0
+		left=$((j_reserve[i] - j_used[i])); ((left > 0)) && room=$((room - left))
+		left=$(((j_cap[i] > j_reserve[i] ? j_cap[i] : j_reserve[i]) - j_used[i])); ((left > 0)) && room_all=$((room_all - left))
+		spent=$((spent + j_used[i]))
+	done
+	for ((i = 0; i < jobs; i++)); do
+		[[ ${j_state[i]} == wait && ${j_path[i]} < $mine ]] || continue
+		ahead=$((ahead + 1))
+		if fits "${j_kind[i]}" "${j_reserve[i]}"; then admit "${j_kind[i]}" "${j_reserve[i]}" "${j_cap[i]}"
+		# Uno grande no espera para siempre: pasado un rato nadie más se le adelanta, si con lo que corre terminado entra.
+		elif [[ $why == memory ]] && ((now - j_since[i] >= patience && avail + spent - floor >= j_reserve[i])); then
+			why=blocked blocker=${j_pid[i]}
+			return 1
+		fi
+	done
+	fits "$kind" "$reserve"
+}
+waiting_for() {
+	local i who=
+	for ((i = 0; i < jobs; i++)); do
+		[[ ${j_state[i]} == run ]] && who="$who; corre ${j_name[i]} (pid ${j_pid[i]}, hace $(ago $(($(date +%s) - j_since[i]))), usa $(size "${j_used[i]}"))"
+	done
+	((ahead > 0)) && who="$who; $ahead antes que yo"
+	case $why in
+	old) printf 'el turno lo tiene un heavy-turn de una versión anterior' ;;
+	blocked) printf 'el pid %s espera hace mucho y le toca primero' "$blocker" ;;
+	memory)
+		printf 'necesito %s y dejar %s libres, y hay %s' "$(size "$reserve")" "$(size "$floor")" "$(size "$avail")"
+		((avail - floor >= reserve)) && printf ', pero está prometido a lo que ya corre'
+		((avail + spent - floor < reserve)) && printf ' (no alcanza ni cuando termine lo que corre: hace falta que se libere memoria de otra cosa, o correrlo en otra máquina)'
+		;;
+	*) printf 'espero un turno' ;;
+	esac
+	printf '%s' "$who"
+}
+# Las versiones de antes toman turn-N para ellas solas. Compartidos, esperan a que terminemos y las esperamos.
+old_turns() {
+	local i path
+	for ((i = 1; i <= alone && i <= 9; i++)); do
+		path=$dir/turn-$i
+		[[ -e $path ]] || (umask 0; : >>"$path") 2>/dev/null
+		{ eval "exec 2$i<\"\$path\""; } 2>/dev/null || continue
+		shared="$shared 2$i<&-"
+		if ! lock "2$i" s 0; then eval "exec$shared"; shared= why=old; return 1; fi
+	done
+}
+
+if [[ -z $tool ]]; then
+	say "faltan flock y perl: corro sin esperar turno"
+	((need == 0 && total > 0)) && [[ $memory == auto ]] && cap=$((avail - floor > prudent ? avail - floor : prudent))
 else
 	if [[ ! -d $dir ]]; then (umask 0; mkdir -p "$dir") 2>/dev/null; chmod 1777 "$dir" 2>/dev/null; fi
-	began=$SECONDS
-	told=-1000
-	while [[ -z $held ]]; do
-		for ((i = 1; i <= turns; i++)); do
-			file=$dir/turn-$i
-			# Se abre solo para leer: así sirve también uno que creó otro usuario.
-			[[ -e $file ]] || (umask 0; : >>"$file") 2>/dev/null
-			exec 9<"$file" || die "no puedo abrir $file"
-			if flock -n 9; then held=$i; break; fi
-			exec 9<&-
-		done
-		[[ -n $held ]] && break
+	enter || die "no puedo usar la carpeta de turnos $dir"
+	last=0
+	for path in "$dir"/t-*; do [[ $path =~ /t-([0-9]{9})$ ]] && last=$((10#${BASH_REMATCH[1]})); done
+	mine=$dir/t-$(printf '%09d' $((last + 1)))
+	(set -C; umask 022; : >"$mine") 2>/dev/null && exec 8<"$mine" && lock 8 x 0 || die "no puedo anotarme en $dir"
+	trap '[[ -z $mine ]] || rm -f "$mine" "${mine/t-/e-}" "${mine/t-/w-}"' EXIT
+	arrived=$(date +%s)
+	note wait "$arrived" 0
+	leave
+	began=$SECONDS told=-1000
+	while :; do
+		enter || die "no puedo usar la carpeta de turnos $dir"
+		if my_turn && old_turns; then break; fi
+		leave
 		waited=$((SECONDS - began))
 		if ((limit > 0 && waited >= limit)); then
-			say "sin turno en $limit s: no corrí nada"
+			say "sin turno en $limit s: no corrí nada ($(waiting_for))"
 			exit 75
 		fi
 		if ((SECONDS - told >= 30)); then
-			say "espero un turno, $turns ocupado(s) (el primero, $(holder 1)); llevo $waited s"
+			say "espero, llevo $waited s: $(waiting_for)"
 			told=$SECONDS
 		fi
-		sleep 1
+		sleep 1 8<&-
 	done
-	# Sin crear el archivo: en una carpeta de todos, Linux no deja abrir así el de otro usuario.
-	printf '%-40s\n' "$$ $(date +%s)" | dd of="$dir/turn-$held" conv=nocreat,notrunc status=none 2>/dev/null
+	if [[ $kind == u && $memory == auto ]] && ((total > 0)); then
+		# Hasta donde la máquina aguante, y no más que la parte de siempre.
+		cap=$(((total - 2048) / alone))
+		cap=$((cap < 1024 ? 1024 : cap))
+		cap=$((room_all < cap ? room_all : cap))
+	fi
+	note run "$(date +%s)" 0
+	leave
 	waited=$((SECONDS - began))
 	((waited > 1)) && say "me tocó el turno después de $waited s"
 fi
 
+# --- Correr con tope ----------------------------------------------------------------------------------------------
 run=(nice -n 10)
 # Si a este script lo matan con KILL, el comando también muere: el turno libre no miente.
-command -v setpriv >/dev/null && setpriv --pdeathsig KILL true 2>/dev/null && run+=(setpriv --pdeathsig KILL)
+dies=()
+command -v setpriv >/dev/null && setpriv --pdeathsig KILL true 2>/dev/null && dies=(setpriv --pdeathsig KILL) && run+=("${dies[@]}")
 
-capped=
-if [[ $memory == auto ]]; then
-	# Deja 2 GB para lo demás de la máquina y reparte el resto entre los turnos.
-	mb=$(((total_mb - 2048) / turns))
-	if ((total_mb == 0)); then memory=none; else memory=$((mb < 1024 ? 1024 : mb))M; fi
-fi
-if [[ $memory != none ]]; then
+scope=
+if ((cap > 0)) && command -v systemd-run >/dev/null; then
 	: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 	export XDG_RUNTIME_DIR
-	scope=(systemd-run --user --scope --quiet --collect -p "MemoryMax=$memory" -p MemorySwapMax=0)
+	system=(systemd-run --user --scope --quiet --collect -p "MemoryMax=${cap}M" -p MemorySwapMax=0)
 	# Las versiones nuevas de systemd-run reemplazan los $ de los argumentos: el comando tiene que llegar tal cual.
-	[[ $(systemd-run --help 2>/dev/null) == *--expand-environment* ]] && scope+=(--expand-environment=no)
-	if command -v systemd-run >/dev/null && "${scope[@]}" true 2>/dev/null 9<&-; then
-		capped=heavy-turn-$$.scope
-		run+=("${scope[@]}" "--unit=$capped" --)
-	else
-		say "sin tope de memoria: systemd no lo permite acá sin sudo"
+	[[ $(systemd-run --help 2>/dev/null) == *--expand-environment* ]] && system+=(--expand-environment=no)
+	# Que lo acepte no alcanza: el tope tiene que haber llegado al cgroup.
+	got=$("${system[@]}" sh -c 'cat "/sys/fs/cgroup$(sed -n s/^0:://p /proc/self/cgroup)/memory.max"' 2>/dev/null 7<&- 8<&-)
+	if [[ $got == $((cap * 1048576)) ]]; then
+		scope=heavy-turn-$$.scope
+		# El que envuelve al comando anota, al final, si el kernel mató algo: después el cgroup ya no está.
+		# shellcheck disable=SC2016
+		run+=("${system[@]}" "--unit=$scope" -- sh -c 'out=$1; shift; trap : TERM INT HUP; "$@"; code=$?
+			sed -n "s/^oom_kill //p" "/sys/fs/cgroup$(sed -n s/^0:://p /proc/self/cgroup)/memory.events" >"$out" 2>/dev/null; exit $code' sh "${mine:+${mine/t-/e-}}")
+		[[ -n $mine ]] || run[${#run[@]}-1]=/dev/null
+		((${#dies[@]})) && run+=("${dies[@]}")
 	fi
 fi
+((cap > 0)) && [[ -z $scope ]] && say "sin systemd para el tope: miro la memoria cada segundo y corto si pasa de $(size "$cap")"
 
-# El comando no hereda el archivo del turno: un proceso que deje en segundo plano no lo retiene.
+# El comando no hereda los archivos del turno: un proceso que deje en segundo plano no lo retiene.
 export HEAVY_TURN_HELD=1
-"${run[@]}" "$@" <&0 9<&- &
+eval '"${run[@]}" "$@" <&0 7<&- 8<&-'"$shared"' &'
 child=$!
+
+# El comando y todo lo que abrió, por parentesco: megas que usan y sus pids.
+tree() {
+	ps -axo pid=,ppid=,rss= 2>/dev/null | awk -v root="$child" '
+		{up[$1] = $2; kb[$1] = $3}
+		END {for (p in up) {q = p; n = 0; while (q != root && (q in up) && n++ < 200) q = up[q]; if (q == root) {sum += kb[p]; all = all " " p}} print int(sum / 1024) all}'
+}
+# Lo que usa ahora, sin la memoria caché de archivos, que el sistema recupera cuando quiere.
+use_now() {
+	used=0 pids=
+	if [[ -n $scope ]]; then
+		[[ -n $group ]] || group=$(sed -n 's/^0:://p' "/proc/$child/cgroup" 2>/dev/null)
+		[[ $group == *"$scope" ]] || { group=; return; }
+		used=$(awk 'FNR == NR {now = $1; next} /^(active|inactive)_file / {now -= $2} END {printf "%d", now / 1048576}' "/sys/fs/cgroup$group/memory.current" "/sys/fs/cgroup$group/memory.stat" 2>/dev/null)
+	else
+		read -r used pids < <(tree)
+		# En Linux lo compartido se cuenta una vez, pero sumarlo así cuesta: solo si parece que se pasó.
+		if [[ -z $mac && ${used:-0} -gt $cap && $cap -gt 0 ]]; then
+			local pid real
+			real=$(for pid in $pids; do cat "/proc/$pid/smaps_rollup" 2>/dev/null; done | awk '/^Pss:/ {kb += $2} END {printf "%d", kb / 1024}')
+			[[ ${real:-0} -gt 0 ]] && used=$real
+		fi
+	fi
+	[[ ${used:-} =~ ^[0-9]+$ ]] || used=0
+}
+# Los pids se guardan: muerto el primero, a sus hijos ya no se los encuentra por parentesco.
+victims=
+kill_all() {
+	if [[ -n $scope ]]; then systemctl --user kill --signal="$1" "$scope" 2>/dev/null
+	else
+		local now
+		read -r _ now < <(tree)
+		victims="$victims $now"
+		# shellcheck disable=SC2086
+		kill -s "$1" $victims 2>/dev/null
+	fi
+}
+any_left() {
+	local pid
+	if [[ -n $scope ]]; then [[ -n $group && -d /sys/fs/cgroup$group ]]; return; fi
+	for pid in $victims; do kill -0 "$pid" 2>/dev/null && return 0; done
+	return 1
+}
+# Mientras corre: anota lo que usa, corta si se pasa de tiempo o de tope, y le deja lugar a quien entró al lado.
+monitor() {
+	local group= started=$SECONDS peak=0 warned= first=$cap i give next noted
+	noted=$(date +%s)
+	trap - TERM INT HUP EXIT
+	while kill -0 "$child" 2>/dev/null; do
+		sleep 1 >/dev/null 2>&1
+		if ! kill -0 "$$" 2>/dev/null; then kill_all KILL; return; fi
+		use_now
+		((used > peak)) && peak=$used
+		if [[ $kind == u ]] && ((first > 0)); then
+			give=0
+			enter 2>/dev/null && scan && leave
+			for ((i = 0; i < jobs; i++)); do
+				[[ ${j_state[i]} == run && ${j_kind[i]} == d ]] || continue
+				# Los que ya corrían cuando entré se descontaron de mi tope en ese momento.
+				if ((j_since[i] > noted)) || { ((j_since[i] == noted)) && [[ ${j_path[i]} > $mine ]]; }; then give=$((give + j_reserve[i])); fi
+			done
+			next=$((first - give))
+			((next < reserve)) && next=$reserve
+			((next < used)) && next=$used
+			((next > first)) && next=$first
+			if ((next != cap)); then
+				if [[ -z $scope ]] || systemctl --user set-property --runtime "$scope" "MemoryMax=${next}M" 2>/dev/null; then cap=$next; fi
+			fi
+		fi
+		[[ -n $mine ]] && note run "$noted" "$used"
+		[[ -n $mine ]] && printf '%s %s\n' "$peak" "$cap" 1<>"${mine/t-/w-}" 2>/dev/null
+		if [[ -z $scope ]] && ((cap > 0 && used > cap)); then
+			[[ -n $mine ]] && printf '%s %s memory\n' "$peak" "$cap" >"${mine/t-/w-}"
+			kill_all KILL
+			return
+		fi
+		if ((most > 0)); then
+			if [[ -z $warned ]] && ((SECONDS - started >= most * 5 / 6)); then
+				warned=1
+				say "lleva $(ago $((SECONDS - started))) corriendo; en $(ago $((most - SECONDS + started))) lo corto (--time para darle más)"
+			fi
+			if ((SECONDS - started >= most)); then
+				[[ -n $mine ]] && printf '%s %s time\n' "$peak" "$cap" >"${mine/t-/w-}"
+				kill_all TERM
+				for ((i = 0; i < 10; i++)); do sleep 1 >/dev/null 2>&1; any_left || return; done
+				kill_all KILL
+				return
+			fi
+		fi
+	done
+}
+eval 'monitor </dev/null >/dev/null 7<&- 8<&-'"$shared"' &'
+watcher=$!
+
 # Cortar a este script corta el comando; con systemd, también todo lo que el comando haya abierto.
 cut=
 stop() {
 	cut=1
 	kill -s "$1" "$child" 2>/dev/null
-	[[ -z $capped ]] || systemctl --user kill --signal="$1" "$capped" 2>/dev/null
+	[[ -z $scope ]] || systemctl --user kill --signal="$1" "$scope" 2>/dev/null
 }
 for signal in TERM INT HUP; do
 	# shellcheck disable=SC2064
@@ -142,7 +468,43 @@ while :; do
 	{ wait "$child"; code=$?; } 2>/dev/null
 	kill -0 "$child" 2>/dev/null || break
 done
-if [[ -n $capped && -z $cut ]] && ((code == 137 || code == 143)); then
-	say "el comando murió (código $code): lo más probable es que haya pasado el tope de $memory de memoria"
+# Si es el vigilante el que está cortando, que termine: quedan los hijos.
+[[ -n $mine ]] && [[ $(cat "${mine/t-/w-}" 2>/dev/null) == *time ]] || kill "$watcher" 2>/dev/null
+{ wait "$watcher"; } 2>/dev/null
+
+[[ -n $mine ]] || exit "$code"
+peak=0 ended= killed=
+read -r peak last_cap ended 2>/dev/null <"${mine/t-/w-}"
+read -r killed 2>/dev/null <"${mine/t-/e-}"
+[[ ${peak:-} =~ ^[0-9]+$ ]] || peak=0
+[[ ${last_cap:-} =~ ^[0-9]+$ ]] && cap=$last_cap
+
+again() { # las opciones y el comando, listos para pegar
+	local words
+	words=$(printf ' %q' "$@")
+	printf 'heavy-turn%s' "$words"
+}
+if [[ $ended == time && -z $cut ]]; then
+	say "lo corté: pasó su tiempo máximo de $(ago "$most"). Para darle más:"
+	if is_ael "$@"; then say "  HEAVY_TURN_TIME=$((most * 2 / 60 + 1))m $(again "$@")"
+	else say "  $(again --time $((most * 2 / 60 + 1))m "$@")"; fi
+	exit 124
+fi
+if [[ -z $cut ]] && ((code != 0 && cap > 0)) && { [[ $ended == memory ]] || [[ ${killed:-0} =~ ^[1-9] ]]; }; then
+	# Con el tope del kernel no llega a pasarse: lo que usó es el tope.
+	((peak < cap)) && peak=$cap
+	say "lo cortó su tope de memoria: llegó a usar $(size "$peak") y el tope era de $(size "$cap")"
+	most_here=$(((total - floor) / 1024))
+	ask=$(((peak * 3 / 2 + 1023) / 1024))
+	((ask > most_here && most_here * 1024 > peak)) && ask=$most_here
+	if ((total == 0 || ask <= most_here)); then
+		option=--mem
+		is_ael "$@" && option=--memory
+		say "para repetirlo con más: $(again "$option" "${ask}G" "$@")"
+	else
+		say "en esta máquina no entra con más: probá en una de más memoria, con --mem ${ask}G"
+	fi
+elif [[ -z $cut ]] && ((code == 137)); then
+	say "el comando murió (código $code) y no fue por su tope; llegó a usar $(size "$peak")"
 fi
 exit "$code"
