@@ -13,27 +13,29 @@ import {execFile} from 'node:child_process';
 import {realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
-import {candidates, configPath, loadConfig} from './dispatch-config.mjs';
+import {candidates, configPath, loadConfig, minRamFor} from './dispatch-config.mjs';
 
-// Una línea: rstack-load <núcleos> <carga de 1 minuto> <RAM disponible en KiB> <disco libre del home en KiB>.
+// Una línea: rstack-load <núcleos> <carga de 1 minuto> <RAM disponible en KiB> <disco libre del home en KiB> <RAM total en KiB>.
 export const PROBE = `export LC_ALL=C
 cores=$(getconf _NPROCESSORS_ONLN)
 load=$(uptime | sed 's/.*load average[s]*: *//' | tr -d ',' | cut -d' ' -f1)
 if [ -r /proc/meminfo ]; then ram=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
 else ram=$(vm_stat | awk '/page size of/{size=$8} /^Pages (free|inactive|speculative)/{gsub(/[.]/,"",$NF); pages+=$NF} END{printf "%d", pages*size/1024}'); fi
 disk=$(df -Pk "$HOME" | awk 'NR==2{print $4}')
-echo "rstack-load $cores $load $ram $disk"
+if [ -r /proc/meminfo ]; then total=$(awk '/^MemTotal:/{print $2}' /proc/meminfo); else total=$(($(sysctl -n hw.memsize) / 1024)); fi
+echo "rstack-load $cores $load $ram $disk $total"
 `;
 
 const GIB = 1024 ** 2;
 const round = value => Math.round(value * 100) / 100;
 
-// Lo que midió una máquina, o null si la salida no trae los cuatro números.
+// Lo que midió una máquina, o null si la salida no trae los cuatro números. El quinto, la RAM total, falta en las de antes.
 export function parseLoad(output) {
-  const match = /^rstack-load (\d+) (\d+(?:\.\d+)?) (\d+) (\d+)$/m.exec(String(output ?? ''));
+  const match = /^rstack-load (\d+) (\d+(?:\.\d+)?) (\d+) (\d+)(?: (\d+))?$/m.exec(String(output ?? ''));
   if (!match) return null;
   const [cores, load, ram, disk] = match.slice(1).map(Number);
-  return cores > 0 ? {cores, load, ramGb: ram / GIB, diskGb: disk / GIB} : null;
+  const total = match[5] === undefined ? null : Number(match[5]) / GIB;
+  return cores > 0 ? {cores, load, ramGb: ram / GIB, diskGb: disk / GIB, totalGb: total} : null;
 }
 
 // "taller=2,galpon=0" → Map. Un nombre que no es candidato se ignora; un número mal escrito, no.
@@ -52,14 +54,16 @@ export function rank(machines, {minFree, sessions, measured}) {
   if (uncounted.length) throw new Error(`Falta contar las sesiones activas de ${uncounted.map(({name}) => name).join(', ')}: pasalas con --sessions, sumando las de todos los Captains.`);
   const available = [];
   const discarded = [];
-  for (const {name, maxSessions} of machines) {
+  for (const {name, maxSessions, minFree: own} of machines) {
+    const {ramGb: ram, diskGb: disk} = own ?? minFree;
     const load = measured.get(name);
+    const least = ram === 'auto' ? minRamFor(load?.totalGb ?? null) : ram;
     const count = sessions.get(name);
     const reasons = [];
     if (maxSessions !== null && count >= maxSessions) reasons.push(`está en su tope: ${count} de ${maxSessions} sesiones`);
     if (!load) reasons.push('no respondió la medición');
-    if (load && minFree.ramGb !== null && load.ramGb < minFree.ramGb) reasons.push(`le quedan ${round(load.ramGb)} GB de RAM y el mínimo es ${minFree.ramGb}`);
-    if (load && minFree.diskGb !== null && load.diskGb < minFree.diskGb) reasons.push(`le quedan ${round(load.diskGb)} GB de disco y el mínimo es ${minFree.diskGb}`);
+    if (load && least !== null && load.ramGb < least) reasons.push(`le quedan ${round(load.ramGb)} GB de RAM y el mínimo es ${least}`);
+    if (load && disk !== null && load.diskGb < disk) reasons.push(`le quedan ${round(load.diskGb)} GB de disco y el mínimo es ${disk}`);
     if (reasons.length) discarded.push({name, reasons});
     else available.push({name, loadPerCore: load.load / load.cores, cores: load.cores, ramGb: round(load.ramGb), diskGb: round(load.diskGb), sessions: count ?? null, maxSessions});
   }

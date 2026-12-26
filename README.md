@@ -43,7 +43,7 @@ A quién le toca cada paso está en el [reparto de roles](skills/issue-worker/ro
 | Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
 | Preguntarle al dueño sin frenar la sesión | [MCP de Agent Notifications](mcp/) · [skill](skills/agent-notifications/SKILL.md) |
-| Que las suites y los builds de una máquina esperen su turno | [`heavy-turn`](docs/heavy-turn.md) |
+| Que las suites y los builds de una máquina no la dejen sin memoria | [`heavy-turn`](docs/heavy-turn.md) |
 | Una VPS con Codex u OpenCode | [`vps/`](vps/README.md) |
 | Publicar un cambio a las máquinas | [`skills/deploy`](skills/deploy/SKILL.md) |
 | Medir y acelerar el CI de un repo para el loop del agente | [`fast-ci`](skills/fast-ci/SKILL.md) |
@@ -72,7 +72,10 @@ rstack no conoce tus máquinas: las declarás vos, fuera del repo, en `~/.config
 |---|---|---|
 | `machines.<nombre>.roles` | Los roles que puede tomar, uno o varios (abajo) | obligatorio |
 | `machines.<nombre>.maxSessions` | Cuántas sesiones a la vez, sumando workers y verifiers | sin límite |
-| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | sin mínimo |
+| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | RAM: `1` hasta 8 GB y `1.5` desde ahí. Disco: `3`. Con `0`, sin mínimo |
+| `max.swapPercent`, `max.cpuWaitPercent` | Swap usado y tiempo esperando CPU en el último minuto, en %, para que siga recibiendo. El swap cuenta solo si además queda poca RAM. Los mira el balanceador de Pi Roam | `50` y `60` |
+| `machines.<nombre>.minFree`, `machines.<nombre>.max` | Lo mismo, para esa máquina sola | los generales |
+| `queue.hours`, `queue.pauseSeconds` | Cuánto espera en la cola una sesión sin lugar y cuánto pasa entre una que se abre y la siguiente. Solo en Pi Roam | `24` y `60` |
 | `verifier.separateMachine` | Si el verifier va en otra máquina que el worker | `false` |
 | `repos.<owner/nombre>` | Las únicas máquinas `worker`, `verifier` y `validation` que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | las de `*/*` o, si no está, todas, hasta `high` |
 | `repos.*/*` | Lo mismo para todo lo demás: los repos sin línea propia y el trabajo que no nombra ninguno. Una máquina que queda afuera de `*/*` es solo para los repos que la nombran | sin límite |

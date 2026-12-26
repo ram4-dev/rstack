@@ -17,11 +17,11 @@ const none = {ramGb: null, diskGb: null};
 
 test('the probe runs on this machine and its output parses', () => {
   const load = parseLoad(execFileSync('sh', ['-s'], {input: PROBE, encoding: 'utf8'}));
-  assert.ok(load.cores > 0 && load.ramGb > 0 && load.diskGb > 0);
+  assert.ok(load.cores > 0 && load.ramGb > 0 && load.diskGb > 0 && load.totalGb >= load.ramGb);
 });
 
 test('finds the measurement after a login banner and refuses anything incomplete', () => {
-  assert.deepEqual(parseLoad(`Bienvenido\n${line(8, '1.50', 12, 90)}\n`), {cores: 8, load: 1.5, ramGb: 12, diskGb: 90});
+  assert.deepEqual(parseLoad(`Bienvenido\n${line(8, '1.50', 12, 90)}\n`), {cores: 8, load: 1.5, ramGb: 12, diskGb: 90, totalGb: null});
   for (const output of ['', undefined, 'rstack-load 8 1.5 12', 'rstack-load  1.5 12 90', 'rstack-load 0 1 12 90']) assert.equal(parseLoad(output), null, output);
 });
 
@@ -40,6 +40,27 @@ test('discards a machine that is full, short on RAM or disk, or silent, and says
   assert.deepEqual(discarded.map(({name}) => name), ['llena', 'ram', 'disco', 'muda']);
   assert.match(discarded[0].reasons[0], /2 de 2/);
   assert.match(discarded[3].reasons[0], /no respondió/);
+});
+
+test('a machine with its own minimum is held to it', () => {
+  const {available, discarded} = rank([{...machine('grande'), minFree: {ramGb: 8, diskGb: 3}}, machine('chica')], {
+    minFree: {ramGb: 1.5, diskGb: 3},
+    sessions: new Map(),
+    measured: measured({grande: line(8, 0, 6, 90), chica: line(8, 0, 6, 90)}),
+  });
+  assert.deepEqual(available.map(({name}) => name), ['chica']);
+  assert.match(discarded[0].reasons[0], /quedan 6 GB de RAM y el mínimo es 8/);
+});
+
+test('with no minimum set, a machine keeps 1 GB free up to 8 of RAM, and 1.5 from there', () => {
+  const at = (total, ram) => `${line(8, 0, ram, 90)} ${total * GB}`;
+  const {available, discarded} = rank(['chica', 'chica-llena', 'grande', 'antes'].map(name => machine(name)), {
+    minFree: {ramGb: 'auto', diskGb: 3},
+    sessions: new Map(),
+    measured: measured({chica: at(7.5, 1.25), 'chica-llena': at(8, 0.75), grande: at(16, 1.25), antes: line(8, 0, 1.25, 90)}),
+  });
+  assert.deepEqual(available.map(({name}) => name), ['chica']);
+  assert.deepEqual(discarded.map(({reasons}) => reasons[0].match(/mínimo es (.*)$/)[1]), ['1', '1.5', '1.5']);
 });
 
 test('a machine with a limit needs its sessions counted', () => {

@@ -56,6 +56,26 @@ test('an invalid config reports every problem at once, with its place', () => {
   });
 });
 
+test('free minimums, maximums and the queue have defaults, and a machine may have its own', () => {
+  const machines = {uno: {roles: ['worker']}, dos: {roles: ['worker'], minFree: {ramGb: 4}, max: {swapPercent: 20}}};
+  const plain = parse({machines});
+  assert.deepEqual([plain.minFree, plain.max, plain.queue], [{ramGb: 'auto', diskGb: 3}, {swapPercent: 50, cpuWaitPercent: 60}, {hours: 24, pauseSeconds: 60}]);
+  const set = parse({machines, minFree: {ramGb: 0, diskGb: 10}, max: {cpuWaitPercent: 80}, queue: {hours: 6}});
+  assert.deepEqual(set.minFree, {ramGb: 0, diskGb: 10});
+  assert.deepEqual(set.queue, {hours: 6, pauseSeconds: 60});
+  // La de la máquina, sobre la general.
+  assert.deepEqual(set.machines[1].minFree, {ramGb: 4, diskGb: 10});
+  assert.deepEqual(set.machines[1].max, {swapPercent: 20, cpuWaitPercent: 80});
+  assert.deepEqual(candidates(set, {role: 'worker'}), [
+    {name: 'uno', maxSessions: null, maxComplexity: 'high'},
+    {name: 'dos', minFree: {ramGb: 4, diskGb: 10}, maxSessions: null, maxComplexity: 'high'},
+  ]);
+  assert.throws(() => parse({machines: {uno: {roles: ['worker'], minFree: {ram: 1}}}, max: {swapPercent: 120}, queue: {hours: 0}}), error => {
+    for (const expected of [/machines\.uno\.minFree: no conozco la clave "ram"/, /max\.swapPercent: tiene que ser un número de 0 a 100/, /queue\.hours: tiene que ser mayor a 0/]) assert.match(error.message, expected);
+    return true;
+  });
+});
+
 test('one or several captain machines are listed, whatever the repo', () => {
   assert.deepEqual(names(example, {role: 'captain', repo: 'acme/tienda', complexity: 'high'}), ['faro']);
   const two = parse({machines: {norte: {roles: ['captain']}, sur: {roles: ['captain']}}});
