@@ -72,7 +72,7 @@ rstack no conoce tus máquinas: las declarás vos, fuera del repo, en `~/.config
 |---|---|---|
 | `machines.<nombre>.roles` | Los roles que puede tomar, uno o varios (abajo) | obligatorio |
 | `machines.<nombre>.maxSessions` | Cuántas sesiones a la vez, sumando workers y verifiers | sin límite |
-| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | `1.5` y `3`; con `0`, sin mínimo |
+| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | RAM: `1` hasta 8 GB y `1.5` desde ahí. Disco: `3`. Con `0`, sin mínimo |
 | `max.swapPercent`, `max.cpuWaitPercent` | Swap usado y tiempo esperando CPU en el último minuto, en %, para que siga recibiendo. El swap cuenta solo si además queda poca RAM. Los mira el balanceador de Pi Roam | `50` y `60` |
 | `machines.<nombre>.minFree`, `machines.<nombre>.max` | Lo mismo, para esa máquina sola | los generales |
 | `queue.hours`, `queue.pauseSeconds` | Cuánto espera en la cola una sesión sin lugar y cuánto pasa entre una que se abre y la siguiente. Solo en Pi Roam | `24` y `60` |

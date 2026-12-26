@@ -24,7 +24,10 @@ const REPO = /^[\w.-]+\/[\w.-]+$/;
 // Los repos sin línea propia y el trabajo que no nombra ninguno.
 const OTHERS = '*/*';
 // Lo que vale si la config no lo dice: sin un mínimo, una máquina se queda sin memoria. Un 0 lo apaga.
-export const MIN_FREE = {ramGb: 1.5, diskGb: 3};
+// El de RAM sale del tamaño de cada máquina (`minRamFor`): acá queda como 'auto', porque este script no la mide.
+export const MIN_FREE = {ramGb: 'auto', diskGb: 3};
+// 1 GB hasta 8 de RAM y 1,5 desde ahí. Lo mismo en `heavy-turn` y en el balanceador de Pi Roam.
+export const minRamFor = totalGb => totalGb !== null && totalGb <= 8 ? 1 : 1.5;
 // Solo los usa el balanceador de Pi Roam, que mide el swap y la espera de CPU, y tiene cola.
 export const MAX = {swapPercent: 50, cpuWaitPercent: 60};
 export const QUEUE = {hours: 24, pauseSeconds: 60};

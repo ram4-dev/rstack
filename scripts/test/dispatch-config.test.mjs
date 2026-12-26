@@ -59,7 +59,7 @@ test('an invalid config reports every problem at once, with its place', () => {
 test('free minimums, maximums and the queue have defaults, and a machine may have its own', () => {
   const machines = {uno: {roles: ['worker']}, dos: {roles: ['worker'], minFree: {ramGb: 4}, max: {swapPercent: 20}}};
   const plain = parse({machines});
-  assert.deepEqual([plain.minFree, plain.max, plain.queue], [{ramGb: 1.5, diskGb: 3}, {swapPercent: 50, cpuWaitPercent: 60}, {hours: 24, pauseSeconds: 60}]);
+  assert.deepEqual([plain.minFree, plain.max, plain.queue], [{ramGb: 'auto', diskGb: 3}, {swapPercent: 50, cpuWaitPercent: 60}, {hours: 24, pauseSeconds: 60}]);
   const set = parse({machines, minFree: {ramGb: 0, diskGb: 10}, max: {cpuWaitPercent: 80}, queue: {hours: 6}});
   assert.deepEqual(set.minFree, {ramGb: 0, diskGb: 10});
   assert.deepEqual(set.queue, {hours: 6, pauseSeconds: 60});

@@ -6,7 +6,8 @@ Cuándo lo usa un agente, y cuánto tiempo tiene que darle, está en [Comandos p
 
 ```sh
 heavy-turn --mem 2G npm test                      # lo que necesita: entra al lado de otros
-heavy-turn --mem 5G --time 2h cargo build --release
+heavy-turn --mem 5G --time 4h cargo build --release
+heavy-turn --memory 4G npm test                   # solo un tope: no reserva ni espera memoria
 heavy-turn npm test                               # sin decirlo: solo, con el tope que la máquina aguante
 heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un solo turno
 heavy-turn --status                               # quién corre, desde cuándo, cuánto usa y quién espera
@@ -26,16 +27,19 @@ Si `command -v` no lo encuentra, falta `~/.local/bin` en el `PATH` de las sesion
 
 ## Cuándo corre
 
-Siempre quedan libres 1,5 GB, o un décimo de la memoria si es más. Un comando corre cuando lo que necesita entra por encima de eso, contando lo que ya reservaron los demás aunque no lo hayan gastado.
+Siempre se deja libre un mínimo: 1 GB en máquinas de hasta 8 GB de RAM y 1,5 desde ahí. Con `--mem`, un comando corre cuando lo que necesita entra por encima de eso, contando lo que ya reservaron los demás aunque no lo hayan gastado.
 
-| | Con `--mem 3G` | Sin decirlo |
-|---|---|---|
-| Para entrar | 3 GB | un cuarto de la RAM, hasta 4 GB |
-| Cuántos a la vez | los que entren, hasta la mitad de los núcleos (mínimo 2) | uno cada 4 núcleos y 8 GB, mínimo 1 |
-| Tope | 3 GB | lo que haya libre sobre el mínimo, sin pasar de la RAM menos 2 GB. Baja si alguien con `--mem` entra al lado |
+| | `--mem 3G` | `--memory 3G` | Sin decir nada |
+|---|---|---|---|
+| Memoria para arrancar | 3 GB sobre el mínimo | ninguna | un cuarto de la RAM, hasta 4 GB, sobre el mínimo |
+| Cuántos a la vez | los que entren, hasta la mitad de los núcleos (mínimo 2) | uno cada 4 núcleos y 8 GB, mínimo 1 | igual |
+| Tope | 3 GB | 3 GB, o lo que haya libre sobre el mínimo si es menos | lo que haya libre sobre el mínimo, sin pasar de la RAM menos 2 GB |
+
+El tope de los que no usan `--mem` baja si alguien con `--mem` entra al lado, y nunca queda en menos de 512 MB.
 
 - **Por orden de llegada.** Si al primero no le alcanza la memoria, los que sí entran pasan mientras tanto. A los 10 minutos ya nadie se le adelanta, salvo que no vaya a entrar ni cuando termine lo que corre.
-- **Si no entra nunca en esa máquina,** sale con 69 al instante y dice de qué tamaño la necesita.
+- **Si lo que pide `--mem` no entra nunca en esa máquina,** sale con 69 al instante y dice de qué tamaño la necesita.
+- **La espera por memoria termina:** a los 30 minutos sale con 75 y lo dice, salvo que `--wait` ponga otro límite. El turno se espera sin límite.
 - **Mientras espera** avisa por stderr al empezar y cada 30 segundos: qué le falta y quién corre.
 
 ## Cómo termina
@@ -46,22 +50,25 @@ Devuelve el código del comando, salvo:
 |---|---|
 | 64 | Una opción mal escrita. No corrió nada |
 | 69 | No entra nunca en esta máquina. No corrió nada |
-| 75 | Venció `--wait`. No corrió nada |
+| 75 | Venció `--wait`, o los 30 minutos de espera por memoria. No corrió nada |
 | 124 | Pasó su tiempo máximo. Lo cortó con `TERM` y, a los 10 segundos, con `KILL` |
 
-El tiempo cuenta desde que corre, no desde que espera, y avisa antes de cortar: con los 60 minutos de siempre, a los 50. Si lo mata su tope de memoria, dice cuánto llegó a usar y el comando para repetirlo con más.
+El tiempo cuenta desde que corre, no desde que espera, y avisa antes de cortar: con los 120 minutos de fábrica, a los 100. Si lo mata su tope de memoria, dice cuánto llegó a usar y el comando para repetirlo con más, o que hace falta otra máquina.
+
+Después de un corte, el turno se suelta cuando terminaron todos los procesos del comando. A los 10 segundos mata a los que ignoran `TERM`.
 
 ## Opciones
 
 | Opción | Variable | Por defecto |
 |---|---|---|
-| `--mem 3G`, o `--memory` | `HEAVY_TURN_MEMORY` | Como en la tabla de arriba. `none` corre sin tope |
-| `--time 90m`, `2h` o `none` | `HEAVY_TURN_TIME` | `60m` |
-| `--wait SEGUNDOS` | `HEAVY_TURN_WAIT` | Sin límite |
+| `--mem 3G` | `HEAVY_TURN_MEM` | No reserva nada. Si está, manda sobre `--memory` |
+| `--memory 3G` o `none` | `HEAVY_TURN_MEMORY` | El tope de la tabla. `none` corre sin tope |
+| `--time 90m`, `2h` o `none` | `HEAVY_TURN_TIME` | `120m` |
+| `--wait SEGUNDOS` | `HEAVY_TURN_WAIT` | 30 minutos por memoria; por turno, sin límite |
 | `--turns N` | `HEAVY_TURN_TURNS` | Cuántos a la vez, con o sin `--mem`. Por defecto, los de la tabla |
 | | `HEAVY_TURN_DIR` | `/run/lock/heavy-turn`, o `/tmp/heavy-turn` |
 
-Con `ael` usá `--memory` y `HEAVY_TURN_TIME`: el hook que cuida las firmas no conoce las opciones nuevas, y `heavy-turn` las rechaza ahí. Todos los que usan una máquina tienen que ver la misma carpeta.
+Con `ael` usá las variables `HEAVY_TURN_MEM` y `HEAVY_TURN_TIME`: el hook que cuida las firmas no conoce las opciones nuevas, y `heavy-turn` las rechaza ahí. Todos los que usan una máquina tienen que ver la misma carpeta.
 
 ## Cómo está hecho
 
@@ -73,10 +80,10 @@ Con `ael` usá `--memory` y `HEAVY_TURN_TIME`: el hook que cuida las firmas no c
 ## Lo que conviene saber
 
 - **Es voluntario:** un build lanzado sin él no tiene tope ni cuenta.
-- **Con `kill -9` al script** muere también el comando directo, pero los procesos que ese comando haya abierto pueden seguir. Con `TERM` o Ctrl-C, si el tope es del kernel, se cortan todos.
+- **Con `kill -9` al script** muere también el comando directo, pero los procesos que ese comando haya abierto pueden seguir. Con `TERM` o Ctrl-C se cortan todos.
 - **Un contenedor con su propio `/run/lock`** tiene sus propios turnos.
 - **macOS** no reparte la memoria como Linux: «disponible» es una estimación.
 
 ## Pruebas
 
-`node --test scripts/test/heavy-turn.test.mjs`: tarda un minuto, usa máquinas de mentira y no toca los turnos reales. Donde systemd de usuario no existe, saltea las del tope del kernel.
+`node --test scripts/test/heavy-turn.test.mjs`: tarda un par de minutos, usa máquinas de mentira y no toca los turnos reales. Donde systemd de usuario no existe, saltea las del tope del kernel.

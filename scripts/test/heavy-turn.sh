@@ -5,7 +5,7 @@ cd "$(dirname "$0")" || exit 1
 HT=$(dirname "$PWD")/heavy-turn
 work=$(mktemp -d)
 export HEAVY_TURN_DIR=$work/turns HEAVY_TURN_TURNS=1 HEAVY_TURN_MEMORY=none
-unset HEAVY_TURN_HELD HEAVY_TURN_WAIT HEAVY_TURN_TIME HEAVY_TURN_PATIENCE HEAVY_TURN_MEMINFO
+unset HEAVY_TURN_HELD HEAVY_TURN_WAIT HEAVY_TURN_TIME HEAVY_TURN_PATIENCE HEAVY_TURN_MEMINFO HEAVY_TURN_MEM HEAVY_TURN_MEMORY_WAIT
 trap 'rm -rf "$work"' EXIT
 failed=0
 check() { # nombre, esperado, obtenido
@@ -28,7 +28,7 @@ check "con un turno corren de a uno" "3 0" "$(grep -c fin "$work/log") $(grep -c
 
 # Cada uno espera ver al otro: solo pasa si corren a la vez, sin medir tiempos.
 for n in 1 2; do
-	"$HT" --turns 2 --mem 50M sh -c 'touch "$0/par-$1"; for _ in $(seq 100); do [ -e "$0/par-$((3 - $1))" ] && echo visto >>"$0/par" && exit; sleep 0.1; done' "$work" $n &
+	"$HT" --turns 2 sh -c 'touch "$0/par-$1"; for _ in $(seq 100); do [ -e "$0/par-$((3 - $1))" ] && echo visto >>"$0/par" && exit; sleep 0.1; done' "$work" $n &
 done
 wait
 check "con dos turnos corren dos juntos" 2 "$(grep -c visto "$work/par" 2>/dev/null)"
@@ -75,14 +75,27 @@ on() { [[ -e $work/on-$1 ]] && echo sí || echo no; }
 until_status() { for _ in $(seq 100); do [[ $("$HT" --status) == *"$1"* ]] && return; sleep 0.1; done; echo "FALLA --status no llegó a decir «$1»: $("$HT" --status)"; failed=1; }
 
 box 7800 5500
-said=$("$HT" --mem 7G touch "$work/never" 2>&1); check "lo que no entra nunca sale con 69 al instante" 69 $?
+said=$("$HT" --mem 6900M touch "$work/never" 2>&1); check "lo que no entra nunca sale con 69 al instante" 69 $?
 has "y dice en qué máquina entraría" "una máquina de 9G o más" "$said"
+# --memory es solo un tope: nunca se rechaza ni espera memoria, y lo de verdad es lo que haya libre.
+check "--memory mayor que la máquina corre igual" bien "$("$HT" --memory 90G --wait 2 echo bien 2>/dev/null)"
+box 7800 1100
+check "y con la máquina casi llena, al instante" bien "$("$HT" --memory 4G --wait 1 echo bien 2>/dev/null)"
+check "sin decir nada, ahí espera" 75 "$("$HT" --wait 1 true 2>/dev/null; echo $?)"
+said=$(HEAVY_TURN_MEMORY_WAIT=2 "$HT" true 2>&1); check "y sin --wait la espera por memoria también termina" 75 $?
+has "diciéndolo" "no corrí nada: en" "$said"
+box 7800 3000
+check "con 3000M en una de 8 GB, sin decir nada, arranca" bien "$("$HT" --wait 1 echo bien 2>/dev/null)"
+box 7800 5500
+mkdir -p "$work/chico"; printf 'MemTotal: 16000000 kB\nMemAvailable: 9000000 kB\n' >"$work/chico/16"
+has "hasta 8 GB deja 1 libre" "1.0G quedan siempre libres" "$("$HT" --status)"
+has "desde ahí, 1,5" "1.5G quedan siempre libres" "$(HEAVY_TURN_MEMINFO=$work/chico/16 "$HT" --status)"
 check "y no corre" no "$([[ -e $work/never ]] && echo sí || echo no)"
 
 # El caso real: uno grande que no entra hoy, y otros livianos detrás.
 busy grande --mem 5G; until_status "sh, hace"
 sleep 1.5
-check "5G con 5.4G disponibles y 1.5G de mínimo: espera" no "$(on grande)"
+check "5G con 5.4G disponibles y 1G de mínimo: espera" no "$(on grande)"
 has "y dice que hace falta otra máquina o que se libere" "no alcanza ni cuando termine" "$(cat "$work/err-grande")"
 check "uno liviano pasa mientras tanto" pasó "$("$HT" --mem 1G echo pasó 2>/dev/null)"
 box 7800 6700; until_file "$work/on-grande"
@@ -93,14 +106,14 @@ touch "$work/fin-grande"; wait
 # Sin --mem: solo, con el tope que la máquina aguanta. Al lado entran los que dicen cuánto, si queda libre.
 box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
 busy viejo; until_file "$work/on-viejo"
-until_status "tope 3.8G (no dijo --mem)"
+until_status "tope 4.3G (no dijo --mem)"
 check "otro sin --mem espera" 75 "$("$HT" --wait 1 true 2>/dev/null; echo $?)"
 busy liviano --mem 1G; until_file "$work/on-liviano"
 check "uno que dice --mem pasa al lado" sí "$(on liviano)"
-until_status "tope 2.8G (no dijo --mem)"
-check "y su lugar sale del tope del otro" 1 "$("$HT" --status | grep -c 'tope 2.8G')"
-check "uno que ya no entra al lado espera" 75 "$("$HT" --mem 2G --wait 1 true 2>/dev/null; echo $?)"
-touch "$work/fin-liviano"; until_status "tope 3.8G (no dijo --mem)"
+until_status "tope 3.3G (no dijo --mem)"
+check "y su lugar sale del tope del otro" 1 "$("$HT" --status | grep -c 'tope 3.3G')"
+check "uno que ya no entra al lado espera" 75 "$("$HT" --mem 3G --wait 1 true 2>/dev/null; echo $?)"
+touch "$work/fin-liviano"; until_status "tope 4.3G (no dijo --mem)"
 touch "$work/fin-viejo"; wait
 
 # En orden de llegada, siempre.
@@ -114,7 +127,7 @@ touch "$work/fin-tapa"; wait
 check "por orden de llegada" "1 2 3 4 5" "$(tr '\n' ' ' <"$work/orden" | sed 's/ $//')"
 
 # Los livianos no se le adelantan para siempre a uno grande.
-rm -f "$work"/on-* "$work"/fin-*; box 7800 5500
+rm -f "$work"/on-* "$work"/fin-*; box 7800 5000
 busy uno --mem 2G; until_file "$work/on-uno"
 HEAVY_TURN_PATIENCE=2 busy grande --mem 3G; until_status "necesita 3.0G"
 check "recién llegado, otro se le adelanta" pasó "$(HEAVY_TURN_PATIENCE=2 "$HT" --mem 1G echo pasó 2>/dev/null)"
@@ -133,8 +146,18 @@ check "un secreto en los argumentos no se muestra" 0 "$("$HT" --mem 1G sh -c '"$
 # El tiempo cuenta desde que corre.
 said=$("$HT" --mem 1G --time 6s sh -c 'trap "" TERM; sleep 60 & echo $! >"$0/hijo"; sleep 60' "$work" 2>&1); check "pasado su tiempo lo corta con 124" 124 $?
 has "avisa antes" " s corriendo; en " "$said"
-has "y dice cómo darle más" "heavy-turn --memory 1G --time 1m sh -c" "$said"
+has "y dice cómo darle más" "heavy-turn --mem 1G --time 1m sh -c" "$said"
 check "y no quedan hijos" no "$(kill -0 "$(cat "$work/hijo")" 2>/dev/null && echo sí || echo no)"
+
+# Un hijo que no hace caso a TERM no queda vivo con el turno libre.
+rm -f "$work/started"
+"$HT" --memory 1G sh -c '(trap "" TERM; echo ya >"$0/started"; while :; do sleep 1; done) & echo $! >"$0/terco"; wait' "$work" 2>"$work/err-terco" & first=$!
+until_file "$work/started"; sleep 1; kill -TERM "$first"; sleep 3
+check "cortado, el turno sigue tomado mientras quede un hijo" 1 "$("$HT" --status | grep -c '^corre')"
+wait "$first" 2>/dev/null
+check "a los 10 s lo mata" no "$(kill -0 "$(cat "$work/terco")" 2>/dev/null && echo sí || echo no)"
+has "lo dice" "quedaban procesos 10 s después" "$(cat "$work/err-terco")"
+check "y recién ahí queda libre" 1 "$(free)"
 
 # El hook de las firmas de ael no conoce las opciones nuevas: se rechazan.
 "$HT" --mem 1G -- npx -y @0xff-ai/ael check --yes 2>/dev/null; check "--mem adelante de ael no corre" 64 $?
@@ -161,6 +184,12 @@ check "y no sigue" 0 "$(grep -c '^siguió' <<<"$said")"
 check "no quedan archivos de turnos" 0 "$(find "$HEAVY_TURN_DIR" -name '[tew]-*' | grep -c .)"
 unset HEAVY_TURN_MEMINFO
 
+# Con el tope puesto en una máquina casi llena, no propone acá un número que no va a entrar.
+export HEAVY_TURN_MEMINFO=$work/meminfo; box 7800 1400
+said=$(PATH=$work/fake:$PATH "$HT" --memory 600M perl -e '$x = "a" x (700 << 20); sleep 20' 2>&1)
+has "si más no entra acá, propone otra máquina" "en esta máquina no entra con más: probá en una de" "$said"
+unset HEAVY_TURN_MEMINFO
+
 # Solo donde systemd de usuario existe y el tope de verdad llega al cgroup: en muchos CI y contenedores, no.
 capped=$(systemd-run --user --scope --quiet --collect -p MemoryMax=64M sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null)
 if [[ $capped == 67108864 ]]; then
@@ -168,10 +197,12 @@ if [[ $capped == 67108864 ]]; then
 	said=$("$HT" --memory 40M perl -e "$eat" 2>&1); code=$?
 	check "pasado el tope de memoria, el comando muere" 1 $((code == 137 || code == 143))
 	has "y dice por qué" "lo cortó su tope de memoria: llegó a usar 40M" "$said"
-	has "y cómo repetirlo" "heavy-turn --mem 1G perl -e" "$said"
+	has "y cómo repetirlo, o en qué máquina" "--mem 1G" "$said"
 	check "bajo el tope, corre" entró "$("$HT" --memory 300M perl -e "$eat" 2>&1)"
 	check "con tope, los \$ del comando llegan tal cual" '$HOME $$ ${x}' "$("$HT" --memory 300M printf %s '$HOME $$ ${x}' 2>&1)"
-	check "el tope automático se acepta" bien "$("$HT" --memory auto echo bien 2>&1)"
+	# Con poca memoria libre espera, y está bien.
+	said=$("$HT" --memory auto --wait 5 echo bien 2>/dev/null); code=$?
+	check "el tope automático se acepta, o espera memoria" sí "$([[ $said == bien || $code == 75 ]] && echo sí || echo "$code $said")"
 	rm -f "$work/started" "$work/pid"
 	"$HT" --memory 200M sh -c 'sleep 20 & echo $! >"$0/pid"; touch "$0/started"; wait' "$work" & first=$!
 	until_file "$work/started"
@@ -180,6 +211,17 @@ if [[ $capped == 67108864 ]]; then
 	rm -f "$work/started"
 	said=$("$HT" --memory 60M sh -c 'perl -e "\$x = q(a) x (90 << 20)"; exit 3' 2>&1)
 	has "si muere un hijo y no el comando, también lo dice" "lo cortó su tope de memoria" "$said"
+	# Los hijos que ignoran TERM: systemd les daría 90 segundos. Cortado por alguien, y muerto por su tope.
+	rm -f "$work/started"
+	"$HT" --memory 200M sh -c '(trap "" TERM; echo ya >"$0/started"; while :; do sleep 1; done) & echo $! >"$0/terco"; wait' "$work" 2>/dev/null & first=$!
+	until_file "$work/started"; kill -TERM "$first"; sleep 3
+	check "con cgroup, cortado, el turno sigue tomado mientras quede un hijo" 1 "$("$HT" --status | grep -c '^corre')"
+	began=$SECONDS; wait "$first" 2>/dev/null
+	check "a los 10 s lo mata y lo suelta" "no 1 1" "$(kill -0 "$(cat "$work/terco")" 2>/dev/null && echo sí || echo no) $(free) $((SECONDS - began < 12))"
+	began=$SECONDS
+	"$HT" --memory 60M sh -c '(trap "" TERM; while :; do sleep 1; done) & echo $! >"$0/terco"; perl -e "\$x = q(a) x (90 << 20)"; exit 3' "$work" 2>/dev/null
+	check "muerto por su tope, no deja hijos con el turno libre" no "$(kill -0 "$(cat "$work/terco")" 2>/dev/null && echo sí || echo no)"
+	check "ni tarda los 90 s de systemd" sí "$( ((SECONDS - began < 20)) && echo sí || echo no)"
 	"$HT" --memory 200M sh -c 'exit 7'; check "con tope, devuelve el código del comando" 7 $?
 	check "y le llega la entrada" hola "$(echo hola | "$HT" --memory 200M cat)"
 else
