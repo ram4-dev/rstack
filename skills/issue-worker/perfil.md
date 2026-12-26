@@ -30,12 +30,12 @@ heavy-turn --mem 2G npm test
 heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un solo turno
 ```
 
-- **Decí cuánta memoria necesita, con `--mem`.** Así corre al lado de otros en vez de esperar a que terminen. Es también su tope: si se pasa, muere y dice con cuánto repetirlo. Sin `--mem` corre, pero de a uno. Con `ael`, `HEAVY_TURN_MEM=2G heavy-turn ael …`.
+- **Decí cuánta memoria necesita, con `--mem`.** Así corre al lado de otros en vez de esperar a que terminen. Es también su tope: si se pasa, muere y dice con cuánto repetirlo. Sin `--mem` toma el turno entero, y espera a que terminen los demás. Con `ael`, `HEAVY_TURN_MEM=2G heavy-turn ael …`.
 - **Un 69 quiere decir que no entra en esta máquina.** No insistas: decíselo a tu Captain, que lo mande a una más grande.
 - **A los 120 minutos de correr lo corta con 124.** Si tarda más, `--time 4h`.
 
 - **Dale tiempo a la espera.** El turno puede tardar minutos y cuenta para el límite de la herramienta que lo llama. Subí ese límite por encima de lo que tarda el comando más la espera, o correlo en segundo plano y esperá a que termine.
-- **Un 75 quiere decir que no corrió nada:** venció `--wait`, o pasaron 30 minutos sin memoria. No es una falla del cambio: volvé a pedir el turno.
+- **Un 75 quiere decir que no corrió nada:** venció `--wait`, o algo que no es `heavy-turn` ocupó la memoria 30 minutos. No es una falla del cambio: volvé a pedir el turno.
 - **No lo uses** para `git`, `rg`, un lint corto, una prueba suelta ni un servidor que queda corriendo: retendría el turno.
 
 ## Ejemplo

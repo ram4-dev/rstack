@@ -28,10 +28,10 @@ check "con un turno corren de a uno" "3 0" "$(grep -c fin "$work/log") $(grep -c
 
 # Cada uno espera ver al otro: solo pasa si corren a la vez, sin medir tiempos.
 for n in 1 2; do
-	"$HT" --turns 2 sh -c 'touch "$0/par-$1"; for _ in $(seq 100); do [ -e "$0/par-$((3 - $1))" ] && echo visto >>"$0/par" && exit; sleep 0.1; done' "$work" $n &
+	"$HT" --turns 2 --mem 50M sh -c 'touch "$0/par-$1"; for _ in $(seq 100); do [ -e "$0/par-$((3 - $1))" ] && echo visto >>"$0/par" && exit; sleep 0.1; done' "$work" $n &
 done
 wait
-check "con dos turnos corren dos juntos" 2 "$(grep -c visto "$work/par" 2>/dev/null)"
+check "dos que dicen --mem corren juntos" 2 "$(grep -c visto "$work/par" 2>/dev/null)"
 
 "$HT" sh -c 'touch "$0/started"; sleep 20' "$work" & first=$!
 until_file "$work/started"
@@ -63,7 +63,7 @@ check "sin flock ni perl avisa y corre igual" "sí" "$(mkdir -p "$work/bin"; for
 "$HT" --turns cero true 2>/dev/null; check "una opción mal escrita no corre nada" 64 $?
 "$HT" --memory mucha true 2>/dev/null; check "ni un tamaño mal escrito" 64 $?
 
-# --- Una máquina de mentira de 8 GB (7800M a la vista), con un turno para los que no dicen cuánto usan ---
+# --- Una máquina de mentira de 8 GB (7800M a la vista), ---
 export HEAVY_TURN_MEMINFO=$work/meminfo
 unset HEAVY_TURN_TURNS HEAVY_TURN_MEMORY
 box() { printf 'MemTotal: %s kB\nMemAvailable: %s kB\n' $(($1 * 1024)) $(($2 * 1024)) >"$work/meminfo.new"; mv "$work/meminfo.new" "$work/meminfo"; }
@@ -84,6 +84,11 @@ check "y con la máquina casi llena, al instante" bien "$("$HT" --memory 4G --wa
 check "sin decir nada, ahí espera" 75 "$("$HT" --wait 1 true 2>/dev/null; echo $?)"
 said=$(HEAVY_TURN_MEMORY_WAIT=2 "$HT" true 2>&1); check "y sin --wait la espera por memoria también termina" 75 $?
 has "diciéndolo" "no corrí nada: en" "$said"
+box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
+busy otro --mem 4G; until_file "$work/on-otro"
+HEAVY_TURN_MEMORY_WAIT=1 busy turno; HEAVY_TURN_MEMORY_WAIT=1 busy memoria --mem 2G; sleep 4
+check "por un heavy-turn, sea el turno o su memoria, espera sin límite" 2 "$("$HT" --status | grep -c '^espera')"
+touch "$work"/fin-{otro,turno,memoria}; wait
 box 7800 3000
 check "con 3000M en una de 8 GB, sin decir nada, arranca" bien "$("$HT" --wait 1 echo bien 2>/dev/null)"
 box 7800 5500
@@ -103,56 +108,37 @@ check "cuando se libera memoria, corre" sí "$(on grande)"
 check "lo prometido cuenta aunque no se haya gastado" 75 "$("$HT" --mem 1G --wait 1 true 2>/dev/null; echo $?)"
 touch "$work/fin-grande"; wait
 
-# Sin --mem: solo, con el tope que la máquina aguanta. Al lado entran los que dicen cuánto, si queda libre.
+# Lado a lado, solo si todos dicen --mem. Con --memory o sin decir nada se toma el turno entero.
+for way in "" "--memory 2G"; do
+	box 24000 12000; rm -f "$work"/on-* "$work"/fin-*
+	# shellcheck disable=SC2086
+	busy solo $way; until_file "$work/on-solo"
+	before=$("$HT" --status | grep '^corre' | sed 's/.*tope //')
+	check "nadie entra al lado de uno con «${way}»: ni --mem" 75 "$("$HT" --mem 1G --wait 1 true 2>/dev/null; echo $?)"
+	check "ni otro igual" 75 "$("$HT" --memory 1G --turns 3 --wait 1 true 2>/dev/null; echo $?)"
+	check "y su tope no se mueve" "$before" "$("$HT" --status | grep '^corre' | sed 's/.*tope //')"
+	touch "$work/fin-solo"; wait; rm -f "$work"/on-* "$work"/fin-*
+	busy vecino --mem 3G; until_file "$work/on-vecino"
+	# shellcheck disable=SC2086
+	check "y él no entra al lado de un --mem que solo reservó" 75 "$("$HT" $way --wait 1 true 2>/dev/null; echo $?)"
+	# shellcheck disable=SC2086
+	busy solo $way; until_status "(no dijo --mem)"
+	check "mientras espera, no lo pasan los --mem que siguen llegando" 75 "$("$HT" --mem 1G --wait 2 true 2>/dev/null; echo $?)"
+	touch "$work/fin-vecino"; until_file "$work/on-solo"
+	check "le toca después" 1 "$("$HT" --status | grep -c '^corre')"
+	touch "$work/fin-solo"; wait
+done
+# Dos que llegan juntos: si no entran los dos, corre uno.
 box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
-busy viejo; until_file "$work/on-viejo"
-until_status "tope 4.3G (no dijo --mem)"
-check "otro sin --mem espera" 75 "$("$HT" --wait 1 true 2>/dev/null; echo $?)"
-busy liviano --mem 1G; until_file "$work/on-liviano"
-check "uno que dice --mem pasa al lado" sí "$(on liviano)"
-until_status "tope 3.3G (no dijo --mem)"
-check "y su lugar sale del tope del otro" 1 "$("$HT" --status | grep -c 'tope 3.3G')"
-check "uno que ya no entra al lado espera" 75 "$("$HT" --mem 3G --wait 1 true 2>/dev/null; echo $?)"
-touch "$work/fin-liviano"; until_status "tope 4.3G (no dijo --mem)"
-touch "$work/fin-viejo"; wait
-
-# --memory con un vecino --mem: el tope que pidió no baja por él.
-box 24000 9400; rm -f "$work"/on-* "$work"/fin-*
-busy tope --memory 2G; until_file "$work/on-tope"
-busy vecino --mem 3G; until_file "$work/on-vecino"; sleep 5
-check "--memory 2G conserva su tope con un vecino de 3G y lugar de sobra" 1 "$("$HT" --status | grep -c 'tope 2.0G (no dijo --mem)')"
-touch "$work/fin-vecino" "$work/fin-tope"; wait
-box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
-busy tope --memory 3G; until_file "$work/on-tope"
-check "un vecino que lo achicaría, espera" 75 "$("$HT" --mem 2G --wait 1 true 2>/dev/null; echo $?)"
-check "uno que no, entra" pasó "$("$HT" --mem 1G --wait 2 echo pasó 2>/dev/null)"
-check "y él sigue con lo que pidió" 1 "$("$HT" --status | grep -c 'tope 3.0G (no dijo --mem)')"
-touch "$work/fin-tope"; wait
-# Arrancó con la máquina casi llena: cuando se libera, su tope sube hasta lo que pidió.
+busy v1 --mem 3G; busy v2 --mem 3G; sleep 3
+check "si juntos no entran, corre uno solo" 1 "$("$HT" --status | grep -c '^corre')"
+touch "$work"/fin-{v1,v2}; wait
+# Arrancó con la máquina ocupada por otra cosa: cuando se libera, su tope sube hasta lo que pidió.
 box 7800 1100; rm -f "$work"/on-* "$work"/fin-*
 busy tope --memory 2G; until_file "$work/on-tope"; until_status "tope 512M"
 box 7800 5500; until_status "tope 2.0G"
 check "el tope sube cuando la máquina se libera" 1 "$("$HT" --status | grep -c 'tope 2.0G')"
 touch "$work/fin-tope"; wait
-
-# Dos vecinos que llegan juntos cuentan los dos: entra lo que entra, y el que no dijo nada cede por los dos.
-box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
-busy viejo; until_file "$work/on-viejo"
-# Con --turns 3: en una de pocos núcleos corren dos a la vez.
-busy v1 --turns 3 --mem 1G; busy v2 --turns 3 --mem 1G; until_file "$work/on-v1"; until_file "$work/on-v2"
-until_status "tope 2.3G (no dijo --mem)"
-check "cede por los dos" 1 "$("$HT" --status | grep -c 'tope 2.3G (no dijo --mem)')"
-touch "$work"/fin-{v1,v2,viejo}; wait
-rm -f "$work"/on-* "$work"/fin-*
-busy v1 --mem 3G; busy v2 --mem 3G; sleep 3
-check "si juntos no entran, corre uno solo" 1 "$("$HT" --status | grep -c '^corre')"
-touch "$work"/fin-{v1,v2}; wait
-
-# Varios turnos con la máquina llena: el tope mínimo es para uno, no se suman.
-box 7800 1100; rm -f "$work"/on-* "$work"/fin-*
-HEAVY_TURN_TURNS=3 busy uno --memory 2G; until_file "$work/on-uno"
-check "un segundo --memory espera si los dos mínimos no entran" 75 "$(HEAVY_TURN_TURNS=3 "$HT" --memory 2G --wait 1 true 2>/dev/null; echo $?)"
-touch "$work/fin-uno"; wait
 
 # En orden de llegada, siempre.
 box 7800 5500
@@ -172,7 +158,7 @@ HEAVY_TURN_PATIENCE=2 busy grande --mem 3G; until_status "necesita 3.0G"
 check "recién llegado, otro se le adelanta" pasó "$(HEAVY_TURN_PATIENCE=2 "$HT" --mem 1G echo pasó 2>/dev/null)"
 sleep 2.5
 said=$(HEAVY_TURN_PATIENCE=2 "$HT" --mem 1G --wait 1 true 2>&1); check "pasado un rato, ya no" 75 $?
-has "y dice por qué" "espera hace mucho y le toca primero" "$said"
+has "y dice por qué" "antes le toca al pid" "$said"
 touch "$work/fin-uno"; until_file "$work/on-grande"
 touch "$work/fin-grande"; wait
 
@@ -220,7 +206,7 @@ said=$(PATH=$work/fake:$PATH "$HT" --mem 40M --time 5m sh -c 'perl -e "\$x = q(a
 has "con lo que usó" "lo cortó su tope de memoria: llegó a usar" "$said"
 has "y el comando para repetirlo" "heavy-turn --mem 1G --time 5m sh -c" "$said"
 check "y no sigue" 0 "$(grep -c '^siguió' <<<"$said")"
-check "no quedan archivos de turnos" 0 "$(find "$HEAVY_TURN_DIR" -name '[tew]-*' | grep -c .)"
+check "no quedan archivos de turnos" 0 "$(find "$HEAVY_TURN_DIR" -name '[tewg]-*' | grep -c .)"
 unset HEAVY_TURN_MEMINFO
 
 # Con el tope puesto en una máquina casi llena, no propone acá un número que no va a entrar.
@@ -261,19 +247,33 @@ if [[ $capped == 67108864 ]]; then
 	"$HT" --memory 60M sh -c '(trap "" TERM; while :; do sleep 1; done) & echo $! >"$0/terco"; perl -e "\$x = q(a) x (90 << 20)"; exit 3' "$work" 2>/dev/null
 	check "muerto por su tope, no deja hijos con el turno libre" no "$(kill -0 "$(cat "$work/terco")" 2>/dev/null && echo sí || echo no)"
 	check "ni tarda los 90 s de systemd" sí "$( ((SECONDS - began < 20)) && echo sí || echo no)"
-	# Con memoria de verdad: usa 300M con tope de 400M y entra un vecino con lugar de sobra. No muere.
-	printf 'MemTotal: 24000000 kB\nMemAvailable: 9400000 kB\n' >"$work/real"
-	(export HEAVY_TURN_MEMINFO=$work/real
-		"$HT" --memory 400M sh -c 'touch "$0/on-real"; sleep 4; perl -e "\$x = q(a) x (150 << 20); sleep 4"' "$work" 2>/dev/null & a=$!
-		until_file "$work/on-real"; "$HT" --mem 3G sleep 8 2>/dev/null & b=$!
-		wait $a; echo $? >"$work/real-a"; wait $b)
-	check "un --memory que usa lo suyo sobrevive a un vecino --mem" 0 "$(cat "$work/real-a")"
-	# Un navegador se muda a su propio cgroup: se cierra igual, y el de otro no se toca.
+	# Un proceso que se muda de cgroup, como Chrome: se cierra al terminar, y el de otro no se toca.
 	move='systemd-run --user --scope --quiet --collect --unit="app-prueba-$1.scope" sleep 100 >/dev/null 2>&1 &'
 	sh -c "$move" x "ajeno-$$"; sleep 1
-	"$HT" --memory 200M sh -c "$move sleep 1" x "mio-$$" 2>/dev/null
-	check "el que se mudó de cgroup no queda con el turno libre" "0 1" "$(systemctl --user is-active --quiet "app-prueba-mio-$$.scope" && echo 1 || echo 0) $(systemctl --user is-active --quiet "app-prueba-ajeno-$$.scope" && echo 1 || echo 0)"
+	"$HT" --memory 200M sh -c "$move sleep 4" x "mio-$$" 2>/dev/null
+	alive() { systemctl --user is-active --quiet "app-prueba-$1-$$.scope" && echo vivo || echo cerrado; }
+	check "el que se mudó de cgroup no queda con el turno libre" "cerrado vivo" "$(alive mio) $(alive ajeno)"
 	systemctl --user stop "app-prueba-ajeno-$$.scope" 2>/dev/null
+	# Un Chrome de verdad, con otro ajeno abierto. Solo se muda en algunas máquinas: donde no, es como cualquier proceso.
+	for chrome in google-chrome google-chrome-stable chromium chromium-browser ""; do command -v "$chrome" >/dev/null && break; done
+	if [[ -n $chrome ]]; then
+		open='"$1" --headless=new --no-sandbox --disable-gpu --no-first-run --user-data-dir="$0/$2" about:blank >/dev/null 2>&1 &'
+		count() { pgrep -fc -- "--user-data-dir=$work/$1"; }
+		sh -c "$open" "$work" "$chrome" ajeno; sleep 4
+		for end in solo cortado; do
+			rm -f "$work/started"
+			"$HT" --memory 1500M sh -c "$open sleep 5"'; cat /proc/$!/cgroup >"$0/donde"; touch "$0/started"; [ "$3" = solo ] || sleep 60' "$work" "$chrome" "mio-$end" $end 2>/dev/null & first=$!
+			until_file "$work/started"; [[ $end == solo ]] || kill -TERM "$first"
+			wait "$first" 2>/dev/null
+			if grep -q '/app-[^/]*\.scope$' "$work/donde"; then
+				check "Chrome de verdad, $end: se cierra el del comando y no el ajeno" "0 sí" "$(count "mio-$end") $( (($(count ajeno) > 0)) && echo sí || echo no)"
+			else
+				echo "salto Chrome $end: acá no se muda ($(sed 's/.*[/]//' "$work/donde")), quedan $(count "mio-$end"), ajeno $(count ajeno)"
+			fi
+			pkill -KILL -f -- "--user-data-dir=$work/mio-$end"
+		done
+		pkill -KILL -f -- "--user-data-dir=$work/ajeno"
+	else echo "salto Chrome: no hay"; fi
 	"$HT" --memory 200M sh -c 'exit 7'; check "con tope, devuelve el código del comando" 7 $?
 	check "y le llega la entrada" hola "$(echo hola | "$HT" --memory 200M cat)"
 else

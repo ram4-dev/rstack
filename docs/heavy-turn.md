@@ -7,8 +7,8 @@ Cuándo lo usa un agente, y cuánto tiempo tiene que darle, está en [Comandos p
 ```sh
 heavy-turn --mem 2G npm test                      # lo que necesita: entra al lado de otros
 heavy-turn --mem 5G --time 4h cargo build --release
-heavy-turn --memory 4G npm test                   # solo un tope: no reserva ni espera memoria
-heavy-turn npm test                               # sin decirlo: solo, con el tope que la máquina aguante
+heavy-turn --memory 4G npm test                   # solo un tope: también toma el turno entero
+heavy-turn npm test                               # sin decirlo: toma el turno entero, con el tope que la máquina aguante
 heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un solo turno
 heavy-turn --status                               # quién corre, desde cuándo, cuánto usa y quién espera
 ```
@@ -31,20 +31,15 @@ Siempre se deja libre un mínimo: 1 GB en máquinas de hasta 8 GB de RAM y 1,5 d
 
 | | `--mem 3G` | `--memory 3G` | Sin decir nada |
 |---|---|---|---|
+| Quién corre a la vez | otros con `--mem` que entren, hasta la mitad de los núcleos (mínimo 2) | nadie más | nadie más |
 | Memoria para arrancar | 3 GB sobre el mínimo | ninguna | un cuarto de la RAM, hasta 4 GB, sobre el mínimo |
-| Cuántos a la vez | los que entren, hasta la mitad de los núcleos (mínimo 2) | uno cada 4 núcleos y 8 GB, mínimo 1 | igual |
 | Tope | 3 GB | 3 GB, o lo que haya libre sobre el mínimo si es menos | lo que haya libre sobre el mínimo, sin pasar de la RAM menos 2 GB |
 
-El tope de los que no usan `--mem` sigue a la máquina mientras corren: sube cuando se libera memoria y baja si otros la ocupan, pero nunca por debajo de lo que ya usan. Quien entra al lado:
-
-- **no achica a uno con `--memory`** por debajo del tope que pidió: si haría falta, espera;
-- **sí achica al que no dijo nada,** que tomaba todo lo libre.
-
-Con la máquina llena, `--memory` arranca igual con 512 MB de tope. Con más de un turno, eso vale para uno solo a la vez.
-
-- **Por orden de llegada.** Si al primero no le alcanza la memoria, los que sí entran pasan mientras tanto. A los 10 minutos ya nadie se le adelanta, salvo que no vaya a entrar ni cuando termine lo que corre.
+- **Lado a lado corren solo los que dicen `--mem`.** Uno con `--memory` o sin decir nada espera a que terminen los que corren, y nadie entra hasta que termina él.
+- **Si arrancó con la máquina ocupada por otra cosa,** su tope sube a medida que se libera memoria. Nunca baja. Con la máquina llena, `--memory` arranca con 512 MB.
+- **Por orden de llegada.** Solo se adelanta alguien a uno al que le falta memoria, y durante 10 minutos: después espera, salvo que el primero no vaya a entrar ni cuando termine lo que corre.
 - **Si lo que pide `--mem` no entra nunca en esa máquina,** sale con 69 al instante y dice de qué tamaño la necesita.
-- **La espera por memoria termina:** a los 30 minutos sale con 75 y lo dice, salvo que `--wait` ponga otro límite. El turno se espera sin límite.
+- **A otro `heavy-turn` se lo espera sin límite,** salvo que `--wait` ponga uno. Si la memoria la ocupa algo de afuera, a los 30 minutos sale con 75 y lo dice.
 - **Mientras espera** avisa por stderr al empezar y cada 30 segundos: qué le falta y quién corre.
 
 ## Cómo termina
@@ -55,7 +50,7 @@ Devuelve el código del comando, salvo:
 |---|---|
 | 64 | Una opción mal escrita. No corrió nada |
 | 69 | No entra nunca en esta máquina. No corrió nada |
-| 75 | Venció `--wait`, o los 30 minutos de espera por memoria. No corrió nada |
+| 75 | Venció `--wait`, o pasaron 30 minutos con la memoria ocupada por algo de afuera. No corrió nada |
 | 124 | Pasó su tiempo máximo. Lo cortó con `TERM` y, a los 10 segundos, con `KILL` |
 
 El tiempo cuenta desde que corre, no desde que espera, y avisa antes de cortar: con los 120 minutos de fábrica, a los 100. Si lo mata su tope de memoria, dice cuánto llegó a usar y el comando para repetirlo con más, o que hace falta otra máquina.
@@ -69,8 +64,8 @@ Después de un corte, el turno se suelta cuando terminaron todos los procesos de
 | `--mem 3G` | `HEAVY_TURN_MEM` | No reserva nada. Si está, manda sobre `--memory` |
 | `--memory 3G` o `none` | `HEAVY_TURN_MEMORY` | El tope de la tabla. `none` corre sin tope |
 | `--time 90m`, `2h` o `none` | `HEAVY_TURN_TIME` | `120m` |
-| `--wait SEGUNDOS` | `HEAVY_TURN_WAIT` | 30 minutos por memoria; por turno, sin límite |
-| `--turns N` | `HEAVY_TURN_TURNS` | Cuántos a la vez, con o sin `--mem`. Por defecto, los de la tabla |
+| `--wait SEGUNDOS` | `HEAVY_TURN_WAIT` | Sin límite, salvo los 30 minutos de memoria ocupada por algo de afuera |
+| `--turns N` | `HEAVY_TURN_TURNS` | Cuántos con `--mem` a la vez. Por defecto, los de la tabla |
 | | `HEAVY_TURN_DIR` | `/run/lock/heavy-turn`, o `/tmp/heavy-turn` |
 
 Con `ael` usá las variables `HEAVY_TURN_MEM` y `HEAVY_TURN_TIME`: el hook que cuida las firmas no conoce las opciones nuevas, y `heavy-turn` las rechaza ahí. Todos los que usan una máquina tienen que ver la misma carpeta.
@@ -86,7 +81,7 @@ Con `ael` usá las variables `HEAVY_TURN_MEM` y `HEAVY_TURN_TIME`: el hook que c
 
 - **Es voluntario:** un build lanzado sin él no tiene tope ni cuenta.
 - **Con `kill -9` al script** muere también el comando directo, pero los procesos que ese comando haya abierto pueden seguir. Con `TERM` o Ctrl-C se cortan todos.
-- **Chrome queda fuera del tope del kernel:** al abrirse se muda a un cgroup propio de systemd. `heavy-turn` lo cierra al terminar, por una marca que hereda del comando y sin tocar otros navegadores, pero no limita ni cuenta su memoria.
+- **Chrome puede quedar fuera del tope:** en algunas máquinas, al abrirse se muda a un cgroup propio de systemd. `heavy-turn` anota los de la descendencia del comando y los cierra al terminar, sin tocar otros navegadores, pero no limita ni cuenta su memoria. Uno que se abra y se suelte del comando en menos de un segundo puede escaparse.
 - **Un contenedor con su propio `/run/lock`** tiene sus propios turnos.
 - **macOS** no reparte la memoria como Linux: «disponible» es una estimación.
 
