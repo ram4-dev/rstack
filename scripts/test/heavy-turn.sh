@@ -77,10 +77,13 @@ until_status() { for _ in $(seq 100); do [[ $("$HT" --status) == *"$1"* ]] && re
 box 7800 5500
 said=$("$HT" --mem 6900M touch "$work/never" 2>&1); check "lo que no entra nunca sale con 69 al instante" 69 $?
 has "y dice en qué máquina entraría" "una máquina de 9G o más" "$said"
-# --memory es solo un tope: nunca se rechaza ni espera memoria, y lo de verdad es lo que haya libre.
+# --memory es solo un tope: nunca se rechaza, y ni la máquina llena lo deja sin correr.
 check "--memory mayor que la máquina corre igual" bien "$("$HT" --memory 90G --wait 2 echo bien 2>/dev/null)"
 box 7800 1100
-check "y con la máquina casi llena, al instante" bien "$("$HT" --memory 4G --wait 1 echo bien 2>/dev/null)"
+said=$("$HT" --memory 4G --wait 1 echo bien 2>&1); check "con la máquina llena y --wait vencido, corre" 0 $?
+has "y avisa" "arranco igual, con poca memoria" "$said"
+said=$(HEAVY_TURN_MEMORY_WAIT=2 "$HT" --memory 8G echo bien 2>&1); check "sin --wait, vencida la espera, también" 0 $?
+has "y avisa" "arranco igual, con poca memoria: en" "$said"
 check "sin decir nada, ahí espera" 75 "$("$HT" --wait 1 true 2>/dev/null; echo $?)"
 said=$(HEAVY_TURN_MEMORY_WAIT=2 "$HT" true 2>&1); check "y sin --wait la espera por memoria también termina" 75 $?
 has "diciéndolo" "no corrí nada: en" "$said"
@@ -145,11 +148,32 @@ box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
 busy v1 --mem 3G; busy v2 --mem 3G; sleep 3
 check "si juntos no entran, corre uno solo" 1 "$("$HT" --status | grep -c '^corre')"
 touch "$work"/fin-{v1,v2}; wait
-# Arrancó con la máquina ocupada por otra cosa: cuando se libera, su tope sube hasta lo que pidió.
-box 7800 1100; rm -f "$work"/on-* "$work"/fin-*
-busy tope --memory 2G; until_file "$work/on-tope"; until_status "tope 512M"
-box 7800 5500; until_status "tope 2.0G"
-check "el tope sube cuando la máquina se libera" 1 "$("$HT" --status | grep -c 'tope 2.0G')"
+# Con --memory el tope es el pedido, haya lo que haya libre. Espera un poco de memoria antes de arrancar.
+capped_at() { "$HT" --status | grep '^corre' | grep -o 'tope [0-9.]*[GM]'; }
+for low in 300 2000; do
+	box 7800 $low; rm -f "$work"/on-* "$work"/fin-*
+	busy tope --memory 4G; sleep 2
+	check "con ${low}M disponibles, --memory espera" no "$(on tope)"
+	box 7800 5500; until_file "$work/on-tope"
+	check "se liberan, y corre con el tope que pidió" "tope 4.0G" "$(capped_at)"
+	box 7800 $low; sleep 3
+	check "que no cambia mientras corre" "tope 4.0G" "$(capped_at)"
+	touch "$work/fin-tope"; wait
+	rm -f "$work"/on-* "$work"/fin-*
+	HEAVY_TURN_MEMORY_WAIT=2 busy tope --memory 4G; until_file "$work/on-tope"
+	check "si no se liberan, corre igual y con ese tope" "tope 4.0G" "$(capped_at)"
+	touch "$work/fin-tope"; wait
+done
+box 7800 1700; check "si pide poco, espera solo eso" bien "$("$HT" --memory 600M echo bien 2>/dev/null)"
+box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
+busy tope --memory 90G; until_file "$work/on-tope"
+check "mayor que la máquina: el tope es el total menos el mínimo" "tope 6.6G" "$(capped_at)"
+touch "$work/fin-tope"; wait
+# Sin decir nada el tope sí sale de lo libre, y sube si después se libera más.
+box 7800 3200; rm -f "$work"/on-* "$work"/fin-*
+busy tope; until_file "$work/on-tope"; until_status "tope 2.1G"
+box 7800 5500; until_status "tope 4.3G"
+check "sin decir nada, el tope sube cuando la máquina se libera" "tope 4.3G" "$(capped_at)"
 touch "$work/fin-tope"; wait
 
 # En orden de llegada, siempre.
@@ -223,7 +247,7 @@ unset HEAVY_TURN_MEMINFO
 
 # Con el tope puesto en una máquina casi llena, no propone acá un número que no va a entrar.
 export HEAVY_TURN_MEMINFO=$work/meminfo; box 7800 1400
-said=$(PATH=$work/fake:$PATH "$HT" --memory 600M perl -e '$x = "a" x (700 << 20); sleep 20' 2>&1)
+said=$(PATH=$work/fake:$PATH HEAVY_TURN_MEMORY_WAIT=1 "$HT" --memory 600M perl -e '$x = "a" x (700 << 20); sleep 20' 2>&1)
 has "si más no entra acá, propone otra máquina" "en esta máquina no entra con más: probá en una de" "$said"
 unset HEAVY_TURN_MEMINFO
 

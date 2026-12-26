@@ -3,7 +3,7 @@
 # Uso: heavy-turn [--mem TAMAÑO] [--memory TOPE|none] [--time DURACIÓN|none] [--wait SEGUNDOS] [--turns N] [--] comando...
 #      heavy-turn --status
 # --mem 3G: lo que necesita, y su tope. Corre al lado de otros que también lo dicen, si entran.
-# --memory 3G, o nada: solo un tope. Va por turnos, uno cada 4 núcleos y 8 GB, y nunca al lado de uno con --mem.
+# --memory 3G, o nada: solo un tope; el pedido no cambia, y sin pedido es lo que haya libre. Va por turnos, uno cada 4 núcleos y 8 GB, y nunca al lado de uno con --mem.
 # docs/heavy-turn.md explica cada opción. Un solo archivo, sin dependencias: bash (también el 3.2 de macOS), flock o
 # perl para los turnos y, para el tope que pone el kernel, systemd.
 set -u
@@ -216,12 +216,17 @@ machine_for() {
 	for ((big = 2; big * 950 - $(floor_of $((big * 950))) < $1; big++)); do :; done
 	printf '%sG' "$big"
 }
-# `least`: de cuánto no baja el tope de quien no dijo lo que necesita, haya lo que haya libre.
-kind=d reserve=$need cap=$need least=$need
+kind=d reserve=$need cap=$need
+# `soft`: espera memoria, pero si no se libera corre igual. Un --memory nunca queda sin correr por eso.
+soft=
 if ((need == 0)); then
-	kind=u reserve=0 cap=0 least=512
-	# Solo el que no dijo nada espera a que haya un poco de memoria. Con --memory se toma el turno y corre.
-	[[ $memory == auto ]] && reserve=$prudent least=$prudent
+	kind=u reserve=0 cap=0
+	[[ $memory == none ]] || reserve=$prudent
+	if ((top > 0)); then
+		soft=1 reserve=$((top < prudent ? top : prudent))
+		# Un tope fijo: el que pidió, sin pasar de lo que la máquina puede dar.
+		cap=$((total > 0 && total - floor < top ? total - floor : top))
+	fi
 fi
 if ((total > 0 && need + floor > total)); then
 	say "no corrí nada: $(size "$need") no entran nunca acá, que tiene $(size "$total") y deja $(size "$floor") libres"
@@ -269,20 +274,21 @@ my_turn() {
 		if fits "${j_kind[i]}" "${j_reserve[i]}"; then admit "${j_kind[i]}" "${j_reserve[i]}" 0
 		# Por orden de llegada: solo se adelanta alguien a uno al que le falta memoria. Y no para siempre: pasado un rato
 		# tampoco, si con lo que corre terminado entra.
-		elif [[ $why != memory ]] || ((now - j_since[i] >= patience && avail + spent - floor >= j_reserve[i])); then
+		# Un --memory que espera (trae su tope) va a correr aunque no se libere: a ese tampoco.
+		elif [[ $why != memory ]] || { ((now - j_since[i] >= patience)) &&
+			{ ((avail + spent - floor >= j_reserve[i])) || [[ ${j_kind[i]} == u && ${j_cap[i]} -gt 0 ]]; }; }; then
 			why=blocked blocker=${j_pid[i]}
 			return 1
 		fi
 	done
 	fits "$kind" "$reserve"
 }
-# El tope de quien no dijo lo que necesita: el que pidió, o el de siempre, hasta donde la máquina aguante.
+# El tope de quien no dijo nada: el de siempre, hasta donde la máquina aguante ahora.
 own_cap() {
-	[[ $memory == none ]] && return
-	most_cap=$top
-	((top == 0 && total > 0)) && most_cap=$(((total - 2048) / old < 1024 ? 1024 : (total - 2048) / old))
-	cap=$most_cap
-	((total > 0 && avail - floor < cap)) && cap=$((avail - floor > least ? avail - floor : least < cap ? least : cap))
+	[[ $kind == u && $memory == auto ]] && ((total > 0)) || return
+	most_cap=$(((total - 2048) / old < 1024 ? 1024 : (total - 2048) / old))
+	local free=$((avail - floor > prudent ? avail - floor : prudent))
+	cap=$((free < most_cap ? free : most_cap))
 }
 waiting_for() {
 	local i who=
@@ -319,7 +325,7 @@ best=0 most_cap=0
 if [[ -z $tool ]]; then
 	say "faltan flock y perl: corro sin esperar turno"
 	best=$avail
-	((need == 0)) && own_cap
+	own_cap
 else
 	if [[ ! -d $dir ]]; then (umask 0; mkdir -p "$dir") 2>/dev/null; chmod 1777 "$dir" 2>/dev/null; fi
 	enter || die "no puedo usar la carpeta de turnos $dir"
@@ -335,16 +341,20 @@ else
 	while :; do
 		enter || die "no puedo usar la carpeta de turnos $dir"
 		if my_turn && old_turns; then break; fi
-		leave
 		waited=$((SECONDS - began))
+		# Solo cuenta cuando la memoria la ocupa algo de afuera: a otro heavy-turn se lo espera lo que haga falta.
+		if [[ $why == memory ]] && { [[ -n $soft ]] || ((avail + spent - floor < reserve)); }; then hungry=$((hungry + SECONDS - looked)); fi
+		looked=$SECONDS
+		if [[ $why == memory && -n $soft ]] && ((hungry >= starved || (limit > 0 && waited >= limit))) && old_turns; then
+			say "arranco igual, con poca memoria: en $(ago "$waited") no se liberó ($(size "$avail") disponibles, convenía $(size $((reserve + floor))))"
+			break
+		fi
+		leave
 		if ((limit > 0 && waited >= limit)); then
 			say "sin turno en $limit s: no corrí nada ($(waiting_for))"
 			exit 75
 		fi
-		# Solo cuenta cuando la memoria la ocupa algo de afuera: a otro heavy-turn se lo espera lo que haga falta.
-		[[ $why == memory ]] && ((avail + spent - floor < reserve)) && hungry=$((hungry + SECONDS - looked))
-		looked=$SECONDS
-		if ((limit == 0 && hungry >= starved)); then
+		if ((limit == 0 && hungry >= starved)) && [[ -z $soft ]]; then
 			say "no corrí nada: en $(ago "$hungry") no hubo memoria ($(waiting_for))"
 			say "probá más tarde, en otra máquina, o con --wait SEGUNDOS para esperar otro tiempo"
 			exit 75
@@ -355,7 +365,7 @@ else
 		fi
 		sleep 1 8<&-
 	done
-	[[ $kind == u ]] && own_cap
+	own_cap
 	note run "$(date +%s)" 0
 	leave
 	waited=$((SECONDS - began))
@@ -492,18 +502,21 @@ finish_off() {
 }
 # Mientras corre: anota lo que usa, corta si se pasa de tiempo o de tope, y le deja lugar a quien entró al lado.
 monitor() {
-	local started=$SECONDS peak=0 warned= next noted
+	local started=$SECONDS peak=0 warned= next noted step=1
+	# Con el tope del kernel alcanza con mirar cada dos segundos.
+	[[ -n $scope ]] && step=2
 	noted=$(date +%s)
 	trap - TERM INT HUP EXIT
 	while kill -0 "$child" 2>/dev/null; do
-		sleep 1 >/dev/null 2>&1
+		sleep $step >/dev/null 2>&1
 		if ! kill -0 "$$" 2>/dev/null; then kill_all KILL; return; fi
-		memory_now
 		use_now
 		((used > peak)) && peak=$used
-		homes_now
+		# Cada dos segundos, salvo al principio: buscar cuesta más que todo lo demás.
+		((step == 2 || SECONDS - started < 6 || SECONDS % 2)) && homes_now
 		# Arrancó con poco porque la máquina estaba ocupada: si se libera, el tope sube hasta el suyo. Nunca baja.
 		if ((cap > 0 && cap < most_cap)); then
+			memory_now
 			next=$((avail - floor + used < most_cap ? avail - floor + used : most_cap))
 			if ((next >= cap + 64 || (next == most_cap && next > cap))); then
 				if [[ -z $scope ]] || systemctl --user set-property --runtime "$scope" "MemoryMax=${next}M" 2>/dev/null; then cap=$next; fi
