@@ -254,25 +254,32 @@ if [[ $capped == 67108864 ]]; then
 	alive() { systemctl --user is-active --quiet "app-prueba-$1-$$.scope" && echo vivo || echo cerrado; }
 	check "el que se mudó de cgroup no queda con el turno libre" "cerrado vivo" "$(alive mio) $(alive ajeno)"
 	systemctl --user stop "app-prueba-ajeno-$$.scope" 2>/dev/null
-	# Un Chrome de verdad, con otro ajeno abierto. Solo se muda en algunas máquinas: donde no, es como cualquier proceso.
+	# Un Chrome de verdad, con otro ajeno abierto. Se muda si encuentra a systemd en el D-Bus de la sesión.
 	for chrome in google-chrome google-chrome-stable chromium chromium-browser ""; do command -v "$chrome" >/dev/null && break; done
 	if [[ -n $chrome ]]; then
-		open='"$1" --headless=new --no-sandbox --disable-gpu --no-first-run --user-data-dir="$0/$2" about:blank >/dev/null 2>&1 &'
+		export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus}
+		flags='--no-sandbox --disable-gpu --no-first-run --user-data-dir="$0/$2" about:blank'
 		count() { pgrep -fc -- "--user-data-dir=$work/$1"; }
-		sh -c "$open" "$work" "$chrome" ajeno; sleep 4
-		for end in solo cortado; do
-			rm -f "$work/started"
-			"$HT" --memory 1500M sh -c "$open sleep 5"'; cat /proc/$!/cgroup >"$0/donde"; touch "$0/started"; [ "$3" = solo ] || sleep 60' "$work" "$chrome" "mio-$end" $end 2>/dev/null & first=$!
-			until_file "$work/started"; [[ $end == solo ]] || kill -TERM "$first"
-			wait "$first" 2>/dev/null
-			if grep -q '/app-[^/]*\.scope$' "$work/donde"; then
-				check "Chrome de verdad, $end: se cierra el del comando y no el ajeno" "0 sí" "$(count "mio-$end") $( (($(count ajeno) > 0)) && echo sí || echo no)"
-			else
-				echo "salto Chrome $end: acá no se muda ($(sed 's/.*[/]//' "$work/donde")), quedan $(count "mio-$end"), ajeno $(count ajeno)"
-			fi
-			pkill -KILL -f -- "--user-data-dir=$work/mio-$end"
+		main() { pgrep -fo -- "chrome.*--user-data-dir=$work/$1"; }
+		for look in --headless=new xvfb; do
+			if [[ $look == xvfb ]]; then
+				command -v xvfb-run >/dev/null || { echo "salto Chrome con ventana: no hay xvfb"; continue; }
+				open="xvfb-run -a \"\$1\" $flags >/dev/null 2>&1 &"
+			else open="\"\$1\" $look $flags >/dev/null 2>&1 &"; fi
+			sh -c "$open" "$work" "$chrome" ajeno; sleep 4
+			for end in solo cortado; do
+				rm -f "$work/started"
+				"$HT" --memory 1500M sh -c "$open sleep 8"'; touch "$0/started"; [ "$3" = solo ] || sleep 60' "$work" "$chrome" "mio-$end" $end 2>/dev/null & first=$!
+				sleep 5; at=$(sed 's/.*[/]//' "/proc/$(main "mio-$end")/cgroup" 2>/dev/null)
+				until_file "$work/started"; [[ $end == solo ]] || kill -TERM "$first"
+				wait "$first" 2>/dev/null
+				if [[ $at == app-*.scope ]]; then
+					check "Chrome $look en $at, $end: se cierra el del comando y no el ajeno" "0 sí" "$(count "mio-$end") $( (($(count ajeno) > 0)) && echo sí || echo no)"
+				else echo "salto Chrome $look $end: acá no se muda ($at), quedan $(count "mio-$end"), ajeno $(count ajeno)"; fi
+				pkill -KILL -f -- "--user-data-dir=$work/mio-$end"
+			done
+			pkill -KILL -f -- "--user-data-dir=$work/ajeno"; sleep 1
 		done
-		pkill -KILL -f -- "--user-data-dir=$work/ajeno"
 	else echo "salto Chrome: no hay"; fi
 	"$HT" --memory 200M sh -c 'exit 7'; check "con tope, devuelve el código del comando" 7 $?
 	check "y le llega la entrada" hola "$(echo hola | "$HT" --memory 200M cat)"

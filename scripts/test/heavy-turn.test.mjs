@@ -8,6 +8,6 @@ const SUITE = fileURLToPath(new URL('./heavy-turn.sh', import.meta.url));
 
 test('heavy-turn takes turns by memory, caps the command and frees the turn', {skip: process.platform === 'win32' && 'pide bash'}, t => {
   const {status, stdout, stderr} = spawnSync('bash', [SUITE], {encoding: 'utf8', timeout: 420_000});
-  for (const line of stdout.split('\n')) if (line.startsWith('salto')) t.diagnostic(line);
+  for (const line of stdout.split('\n')) if (/^salto|^ok +Chrome/.test(line)) t.diagnostic(line);
   assert.equal(status, 0, stdout + stderr);
 });
