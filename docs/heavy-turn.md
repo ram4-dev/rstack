@@ -35,7 +35,12 @@ Siempre se deja libre un mínimo: 1 GB en máquinas de hasta 8 GB de RAM y 1,5 d
 | Cuántos a la vez | los que entren, hasta la mitad de los núcleos (mínimo 2) | uno cada 4 núcleos y 8 GB, mínimo 1 | igual |
 | Tope | 3 GB | 3 GB, o lo que haya libre sobre el mínimo si es menos | lo que haya libre sobre el mínimo, sin pasar de la RAM menos 2 GB |
 
-El tope de los que no usan `--mem` baja si alguien con `--mem` entra al lado, y nunca queda en menos de 512 MB.
+El tope de los que no usan `--mem` sigue a la máquina mientras corren: sube cuando se libera memoria y baja si otros la ocupan, pero nunca por debajo de lo que ya usan. Quien entra al lado:
+
+- **no achica a uno con `--memory`** por debajo del tope que pidió: si haría falta, espera;
+- **sí achica al que no dijo nada,** que tomaba todo lo libre.
+
+Con la máquina llena, `--memory` arranca igual con 512 MB de tope. Con más de un turno, eso vale para uno solo a la vez.
 
 - **Por orden de llegada.** Si al primero no le alcanza la memoria, los que sí entran pasan mientras tanto. A los 10 minutos ya nadie se le adelanta, salvo que no vaya a entrar ni cuando termine lo que corre.
 - **Si lo que pide `--mem` no entra nunca en esa máquina,** sale con 69 al instante y dice de qué tamaño la necesita.
@@ -55,7 +60,7 @@ Devuelve el código del comando, salvo:
 
 El tiempo cuenta desde que corre, no desde que espera, y avisa antes de cortar: con los 120 minutos de fábrica, a los 100. Si lo mata su tope de memoria, dice cuánto llegó a usar y el comando para repetirlo con más, o que hace falta otra máquina.
 
-Después de un corte, el turno se suelta cuando terminaron todos los procesos del comando. A los 10 segundos mata a los que ignoran `TERM`.
+Después de un corte, el turno se suelta cuando terminaron todos los procesos del comando. A los 10 segundos mata a los que ignoran `TERM`. Lo que un comando deja en segundo plano al terminar por su cuenta sigue corriendo, salvo Chrome, que se cierra.
 
 ## Opciones
 
@@ -81,6 +86,7 @@ Con `ael` usá las variables `HEAVY_TURN_MEM` y `HEAVY_TURN_TIME`: el hook que c
 
 - **Es voluntario:** un build lanzado sin él no tiene tope ni cuenta.
 - **Con `kill -9` al script** muere también el comando directo, pero los procesos que ese comando haya abierto pueden seguir. Con `TERM` o Ctrl-C se cortan todos.
+- **Chrome queda fuera del tope del kernel:** al abrirse se muda a un cgroup propio de systemd. `heavy-turn` lo cierra al terminar, por una marca que hereda del comando y sin tocar otros navegadores, pero no limita ni cuenta su memoria.
 - **Un contenedor con su propio `/run/lock`** tiene sus propios turnos.
 - **macOS** no reparte la memoria como Linux: «disponible» es una estimación.
 

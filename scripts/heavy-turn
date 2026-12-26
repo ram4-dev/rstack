@@ -153,13 +153,13 @@ alive() {
 # Los pedidos vivos, en orden, en listas paralelas. Otro usuario puede escribir ahí: solo entra lo que es un número.
 scan() {
 	jobs=0
-	local path a b c d e f g h
+	local path a b c d e f g h k
 	for path in "$dir"/t-*; do
 		[[ $path =~ /t-[0-9]{9}$ && $path != "${mine:-}" ]] || continue
 		if ! alive "$path"; then rm -f "$path" "${path/t-/e-}" "${path/t-/w-}" 2>/dev/null; continue; fi
-		IFS=$'\t' read -r a b c d e f g h <"$path" 2>/dev/null
-		[[ $a =~ ^(run|wait)$ && "$b$c$d$e$f" =~ ^[0-9]+$ && $g =~ ^[ud]$ ]] || continue
-		j_state[jobs]=$a j_pid[jobs]=$b j_since[jobs]=$c j_reserve[jobs]=$d j_cap[jobs]=$e j_used[jobs]=$f j_kind[jobs]=$g
+		IFS=$'\t' read -r a b c d e f g k h <"$path" 2>/dev/null
+		[[ $a =~ ^(run|wait)$ && "$b$c$d$e$f$k" =~ ^[0-9]+$ && $g =~ ^[ud]$ ]] || continue
+		j_state[jobs]=$a j_pid[jobs]=$b j_since[jobs]=$c j_reserve[jobs]=$d j_cap[jobs]=$e j_used[jobs]=$f j_kind[jobs]=$g j_asked[jobs]=$k
 		j_name[jobs]=${h//[^[:alnum:] ._:@\/-]/} j_path[jobs]=$path
 		jobs=$((jobs + 1))
 	done
@@ -228,28 +228,35 @@ fi
 
 mine= shared=
 name=$(name_of "$@")
-note() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$$" "$2" "$reserve" "$cap" "$3" "$kind" "$name" 1<>"$mine"; } 2>/dev/null
+# `top`, el tope que pidió con --memory, va aparte del que tiene ahora: nadie entra al lado a costa de él.
+note() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$$" "$2" "$reserve" "$cap" "$3" "$kind" "$((need > 0 ? 0 : top))" "$name" 1<>"$mine"; } 2>/dev/null
 
-# ¿Entra uno que necesita $2 y es de la clase $1? Si no, `why` dice qué falta.
+# ¿Entra uno que necesita $2, de la clase $1, que pidió un tope de $3? Si no, `why` dice qué falta.
 fits() {
-	local free=$room
-	[[ $1 == u ]] && free=$room_all
+	local free=$room wants=$2
+	if [[ $1 == u ]]; then
+		free=$room_all
+		# Con --memory corre sin mirar la memoria, con un tope mínimo. Pero uno solo: dos mínimos podrían ser más que lo libre.
+		(($3 > 0 && others > 0)) && wants=$(($3 < 512 ? $3 : 512))
+	fi
 	why=
 	if ((running >= at_once)); then why=slots
 	elif [[ $1 == u ]] && ((others >= alone)); then why=turn
-	elif ((total > 0 && $2 > 0 && $2 > free)); then why=memory; fi
+	elif ((total > 0 && wants > 0 && wants > free)); then why=memory; fi
 	[[ -z $why ]]
 }
-admit() { # clase, reserva, tope
-	local all=$(($3 > $2 ? $3 : $2))
-	running=$((running + 1)) room=$((room - $2)) room_all=$((room_all - all))
+admit() { # clase, reserva, tope de ahora, tope pedido, lo que ya usa
+	local promised=$(($4 > $2 ? $4 : $2)) all=$(($3 > $2 ? $3 : $2))
+	running=$((running + 1))
+	((promised > $5)) && room=$((room - promised + $5))
+	((all > $5)) && room_all=$((room_all - all + $5))
 	[[ $1 == u ]] && others=$((others + 1))
 	return 0
 }
 # Mira la máquina y a los demás, y decide si ahora me toca. `room` es lo que queda por encima del mínimo una vez que
-# los que corren gasten lo que reservaron; `room_all`, si además gastan todo su tope.
+# los que corren gasten lo que reservaron o el tope que pidieron; `room_all`, si gastan todo el tope que tienen.
 my_turn() {
-	local i left now
+	local i now
 	now=$(date +%s)
 	memory_now
 	scan
@@ -257,15 +264,13 @@ my_turn() {
 	room=$((avail - floor)) room_all=$((avail - floor))
 	for ((i = 0; i < jobs; i++)); do
 		[[ ${j_state[i]} == run ]] || continue
-		admit "${j_kind[i]}" 0 0
-		left=$((j_reserve[i] - j_used[i])); ((left > 0)) && room=$((room - left))
-		left=$(((j_cap[i] > j_reserve[i] ? j_cap[i] : j_reserve[i]) - j_used[i])); ((left > 0)) && room_all=$((room_all - left))
+		admit "${j_kind[i]}" "${j_reserve[i]}" "${j_cap[i]}" "${j_asked[i]}" "${j_used[i]}"
 		spent=$((spent + j_used[i]))
 	done
 	for ((i = 0; i < jobs; i++)); do
 		[[ ${j_state[i]} == wait && ${j_path[i]} < $mine ]] || continue
 		ahead=$((ahead + 1))
-		if fits "${j_kind[i]}" "${j_reserve[i]}"; then admit "${j_kind[i]}" "${j_reserve[i]}" "${j_cap[i]}"
+		if fits "${j_kind[i]}" "${j_reserve[i]}" "${j_asked[i]}"; then admit "${j_kind[i]}" "${j_reserve[i]}" "${j_asked[i]}" "${j_asked[i]}" 0
 		# Uno grande no espera para siempre: pasado un rato nadie más se le adelanta, si con lo que corre terminado entra.
 		elif [[ $why == memory ]] && ((now - j_since[i] >= patience && avail + spent - floor >= j_reserve[i])); then
 			why=blocked blocker=${j_pid[i]}
@@ -273,17 +278,18 @@ my_turn() {
 		fi
 	done
 	((avail + spent > best)) && best=$((avail + spent))
-	fits "$kind" "$reserve"
+	fits "$kind" "$reserve" "$((need > 0 ? 0 : top))"
 }
-# El tope de quien no dijo lo que necesita: hasta donde la máquina aguante, y no más que el que pidió o el de siempre.
+# Lo más que puede llegar a tener de tope quien no dijo lo que necesita: el que pidió, o el de siempre. 0: ninguno.
+ceiling() {
+	if [[ $memory == none ]]; then echo 0
+	elif ((top > 0 || total == 0)); then echo "$top"
+	else echo $(((total - 2048) / alone < 1024 ? 1024 : (total - 2048) / alone)); fi
+}
+# El tope con el que arranca: hasta donde la máquina aguante.
 own_cap() {
-	[[ $memory == none ]] && return
-	cap=$top
-	if ((cap == 0)); then
-		cap=$(((total - 2048) / alone))
-		cap=$((cap < 1024 ? 1024 : cap))
-	fi
-	((room_all < cap)) && cap=$((room_all > least ? room_all : least < cap ? least : cap))
+	cap=$(ceiling)
+	((total > 0 && room_all < cap)) && cap=$((room_all > least ? room_all : least < cap ? least : cap))
 }
 waiting_for() {
 	local i who=
@@ -295,7 +301,7 @@ waiting_for() {
 	old) printf 'el turno lo tiene un heavy-turn de una versión anterior' ;;
 	blocked) printf 'el pid %s espera hace mucho y le toca primero' "$blocker" ;;
 	memory)
-		printf 'necesito %s y dejar %s libres, y hay %s' "$(size "$reserve")" "$(size "$floor")" "$(size "$avail")"
+		printf 'necesito %s y dejar %s libres, y hay %s' "$(size $((reserve > 0 ? reserve : 512)))" "$(size "$floor")" "$(size "$avail")"
 		((avail - floor >= reserve)) && printf ', pero está prometido a lo que ya corre'
 		((avail + spent - floor < reserve)) && printf ' (no alcanza ni cuando termine lo que corre: hace falta que se libere memoria de otra cosa, o correrlo en otra máquina)'
 		;;
@@ -320,7 +326,7 @@ best=0
 if [[ -z $tool ]]; then
 	say "faltan flock y perl: corro sin esperar turno"
 	best=$avail room_all=$((avail - floor))
-	if ((need == 0 && total > 0)); then own_cap; elif ((need == 0)); then cap=$top; fi
+	((need == 0)) && own_cap
 else
 	if [[ ! -d $dir ]]; then (umask 0; mkdir -p "$dir") 2>/dev/null; chmod 1777 "$dir" 2>/dev/null; fi
 	enter || die "no puedo usar la carpeta de turnos $dir"
@@ -355,7 +361,7 @@ else
 		fi
 		sleep 1 8<&-
 	done
-	if [[ $kind == u ]] && ((total > 0)); then own_cap; elif [[ $kind == u ]]; then cap=$top; fi
+	[[ $kind == u ]] && own_cap
 	note run "$(date +%s)" 0
 	leave
 	waited=$((SECONDS - began))
@@ -399,7 +405,9 @@ fi
 # Mientras se espera al comando los errores se callan: lo que diga un corte sale por acá.
 exec 9>&2
 # El comando no hereda los archivos del turno: un proceso que deje en segundo plano no lo retiene.
-export HEAVY_TURN_HELD=1
+# La marca es solo de este pedido: por ella se encuentra después lo que se haya ido a otro cgroup.
+HEAVY_TURN_HELD=$$-$(date +%s)
+export HEAVY_TURN_HELD
 eval '"${run[@]}" "$@" <&0 7<&- 8<&- 9>&-'"$shared"' &'
 child=$!
 
@@ -432,9 +440,23 @@ remember() {
 	read -r _ now < <(tree)
 	victims="$victims $now"
 }
-# Lo que queda del comando: con el tope del kernel, todo lo del cgroup.
+# Chrome, al abrirse, se muda solo a un cgroup propio (app-….scope), afuera del tope y de lo que se corta. Se lo
+# encuentra por la marca que heredó: otro navegador no la tiene. En ese cgroup están él y sus procesos, nadie más.
+loose() {
+	[[ -r /proc/self/cgroup ]] || return
+	local file at own
+	own=$(sed -n 's/^0:://p' /proc/self/cgroup)
+	for file in $(grep -lzxF "HEAVY_TURN_HELD=$HEAVY_TURN_HELD" /proc/[0-9]*/environ 2>/dev/null); do
+		at=$(sed -n 's/^0:://p' "${file%/environ}/cgroup" 2>/dev/null)
+		[[ ${at##*/} == app-*.scope && $at != "$own" ]] && cat "/sys/fs/cgroup$at/cgroup.procs" 2>/dev/null
+	done | sort -u
+}
+# Lo que queda del comando: con el tope del kernel, todo lo del cgroup. Con `only`, nada más que lo que se mudó.
+only=
 left() {
 	local pid
+	loose
+	[[ -z $only ]] || return
 	if [[ -n $scope ]]; then
 		find "/sys/fs/cgroup$group" -name cgroup.procs -exec cat {} + 2>/dev/null
 	else
@@ -457,7 +479,7 @@ finish_off() {
 		if [[ -z $asked ]] && ! kill -0 "$child" 2>/dev/null; then asked=1; kill_all TERM; fi
 		sleep 0.5 >/dev/null 2>&1
 	done
-	say "quedaban procesos 10 s después de cortarlo: los maté"
+	say "quedaban procesos 10 s después de avisarles: los maté"
 	for ((i = 0; i < 20; i++)); do
 		kill_all KILL
 		[[ -n $(left) ]] || return
@@ -466,27 +488,36 @@ finish_off() {
 }
 # Mientras corre: anota lo que usa, corta si se pasa de tiempo o de tope, y le deja lugar a quien entró al lado.
 monitor() {
-	local started=$SECONDS peak=0 warned= first=$cap i give next noted
+	local started=$SECONDS peak=0 warned= most_cap i left next low noted before=$cap last=$cap
+	most_cap=$(ceiling)
 	noted=$(date +%s)
 	trap - TERM INT HUP EXIT
 	while kill -0 "$child" 2>/dev/null; do
 		sleep 1 >/dev/null 2>&1
 		if ! kill -0 "$$" 2>/dev/null; then kill_all KILL; return; fi
+		memory_now
 		use_now
 		((used > peak)) && peak=$used
-		if [[ $kind == u ]] && ((first > 0)); then
-			give=0
+		if [[ $kind == u && -n $mine ]] && ((most_cap > 0 && total > 0)); then
+			# El tope sigue a la máquina: lo libre sobre el mínimo, más lo que ya usa, menos lo que otros reservaron y
+			# todavía no gastaron. Nunca más que el pedido, ni menos que lo que ya usa.
 			enter 2>/dev/null && scan && leave
+			next=$((avail - floor + used)) low=$least
 			for ((i = 0; i < jobs; i++)); do
-				[[ ${j_state[i]} == run && ${j_kind[i]} == d ]] || continue
-				# Los que ya corrían cuando entré se descontaron de mi tope en ese momento.
-				if ((j_since[i] > noted)) || { ((j_since[i] == noted)) && [[ ${j_path[i]} > $mine ]]; }; then give=$((give + j_reserve[i])); fi
+				[[ ${j_state[i]} == run ]] || continue
+				[[ ${j_kind[i]} == u ]] && low=0
+				left=$((j_reserve[i] - j_used[i])); ((left > 0)) && next=$((next - left))
 			done
-			next=$((first - give))
-			((next < least)) && next=$least
-			((next < used)) && next=$used
-			((next > first)) && next=$first
-			if ((next != cap)); then
+			# Baja recién si lo dicen tres miradas seguidas: lo que usa cada uno y lo libre no se leen en el mismo instante.
+			left=$next
+			((last > next)) && next=$last
+			((before > next)) && next=$before
+			before=$last last=$left
+			((next < low)) && next=$low
+			((next < used + 64)) && next=$((used + 64))
+			((next > most_cap)) && next=$most_cap
+			# Por unos pocos megas no se molesta a systemd.
+			if ((next - cap >= 32 || cap - next >= 32 || (next == most_cap && next != cap))); then
 				if [[ -z $scope ]] || systemctl --user set-property --runtime "$scope" "MemoryMax=${next}M" 2>/dev/null; then cap=$next; fi
 			fi
 		fi
@@ -547,7 +578,9 @@ read -r killed 2>/dev/null <"${mine/t-/e-}"
 [[ ${last_cap:-} =~ ^[0-9]+$ ]] && cap=$last_cap
 
 # Pasado el tope del kernel, systemd corta el resto pero les da un minuto y medio.
-[[ -n $scope && -z $cut && ${killed:-0} =~ ^[1-9] ]] && ((code != 0)) && (finish_off)
+[[ -n $scope && -z $cut && ${killed:-0} =~ ^[1-9] ]] && ((code != 0)) && (kill_all TERM; finish_off)
+# Terminó bien o mal, pero solo: lo que dejó en segundo plano sigue, salvo el navegador que se mudó.
+[[ -z $cut && -z $ended ]] && (only=1; [[ -z $(loose) ]] || { kill_all TERM; finish_off; })
 
 again() { # las opciones y el comando, listos para pegar
 	local words

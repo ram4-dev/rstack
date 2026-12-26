@@ -116,7 +116,45 @@ check "uno que ya no entra al lado espera" 75 "$("$HT" --mem 3G --wait 1 true 2>
 touch "$work/fin-liviano"; until_status "tope 4.3G (no dijo --mem)"
 touch "$work/fin-viejo"; wait
 
+# --memory con un vecino --mem: el tope que pidió no baja por él.
+box 24000 9400; rm -f "$work"/on-* "$work"/fin-*
+busy tope --memory 2G; until_file "$work/on-tope"
+busy vecino --mem 3G; until_file "$work/on-vecino"; sleep 5
+check "--memory 2G conserva su tope con un vecino de 3G y lugar de sobra" 1 "$("$HT" --status | grep -c 'tope 2.0G (no dijo --mem)')"
+touch "$work/fin-vecino" "$work/fin-tope"; wait
+box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
+busy tope --memory 3G; until_file "$work/on-tope"
+check "un vecino que lo achicaría, espera" 75 "$("$HT" --mem 2G --wait 1 true 2>/dev/null; echo $?)"
+check "uno que no, entra" pasó "$("$HT" --mem 1G --wait 2 echo pasó 2>/dev/null)"
+check "y él sigue con lo que pidió" 1 "$("$HT" --status | grep -c 'tope 3.0G (no dijo --mem)')"
+touch "$work/fin-tope"; wait
+# Arrancó con la máquina casi llena: cuando se libera, su tope sube hasta lo que pidió.
+box 7800 1100; rm -f "$work"/on-* "$work"/fin-*
+busy tope --memory 2G; until_file "$work/on-tope"; until_status "tope 512M"
+box 7800 5500; until_status "tope 2.0G"
+check "el tope sube cuando la máquina se libera" 1 "$("$HT" --status | grep -c 'tope 2.0G')"
+touch "$work/fin-tope"; wait
+
+# Dos vecinos que llegan juntos cuentan los dos: entra lo que entra, y el que no dijo nada cede por los dos.
+box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
+busy viejo; until_file "$work/on-viejo"
+busy v1 --mem 1G; busy v2 --mem 1G; until_file "$work/on-v1"; until_file "$work/on-v2"
+until_status "tope 2.3G (no dijo --mem)"
+check "cede por los dos" 1 "$("$HT" --status | grep -c 'tope 2.3G (no dijo --mem)')"
+touch "$work"/fin-{v1,v2,viejo}; wait
+rm -f "$work"/on-* "$work"/fin-*
+busy v1 --mem 3G; busy v2 --mem 3G; sleep 3
+check "si juntos no entran, corre uno solo" 1 "$("$HT" --status | grep -c '^corre')"
+touch "$work"/fin-{v1,v2}; wait
+
+# Varios turnos con la máquina llena: el tope mínimo es para uno, no se suman.
+box 7800 1100; rm -f "$work"/on-* "$work"/fin-*
+HEAVY_TURN_TURNS=3 busy uno --memory 2G; until_file "$work/on-uno"
+check "un segundo --memory espera si los dos mínimos no entran" 75 "$(HEAVY_TURN_TURNS=3 "$HT" --memory 2G --wait 1 true 2>/dev/null; echo $?)"
+touch "$work/fin-uno"; wait
+
 # En orden de llegada, siempre.
+box 7800 5500
 rm -f "$work"/on-* "$work"/fin-*; : >"$work/orden"
 busy tapa --turns 1 --mem 1G; until_file "$work/on-tapa"
 for n in 1 2 3 4 5; do
@@ -222,6 +260,19 @@ if [[ $capped == 67108864 ]]; then
 	"$HT" --memory 60M sh -c '(trap "" TERM; while :; do sleep 1; done) & echo $! >"$0/terco"; perl -e "\$x = q(a) x (90 << 20)"; exit 3' "$work" 2>/dev/null
 	check "muerto por su tope, no deja hijos con el turno libre" no "$(kill -0 "$(cat "$work/terco")" 2>/dev/null && echo sí || echo no)"
 	check "ni tarda los 90 s de systemd" sí "$( ((SECONDS - began < 20)) && echo sí || echo no)"
+	# Con memoria de verdad: usa 300M con tope de 400M y entra un vecino con lugar de sobra. No muere.
+	printf 'MemTotal: 24000000 kB\nMemAvailable: 9400000 kB\n' >"$work/real"
+	(export HEAVY_TURN_MEMINFO=$work/real
+		"$HT" --memory 400M sh -c 'touch "$0/on-real"; sleep 4; perl -e "\$x = q(a) x (150 << 20); sleep 4"' "$work" 2>/dev/null & a=$!
+		until_file "$work/on-real"; "$HT" --mem 3G sleep 8 2>/dev/null & b=$!
+		wait $a; echo $? >"$work/real-a"; wait $b)
+	check "un --memory que usa lo suyo sobrevive a un vecino --mem" 0 "$(cat "$work/real-a")"
+	# Un navegador se muda a su propio cgroup: se cierra igual, y el de otro no se toca.
+	move='systemd-run --user --scope --quiet --collect --unit="app-prueba-$1.scope" sleep 100 >/dev/null 2>&1 &'
+	sh -c "$move" x "ajeno-$$"; sleep 1
+	"$HT" --memory 200M sh -c "$move sleep 1" x "mio-$$" 2>/dev/null
+	check "el que se mudó de cgroup no queda con el turno libre" "0 1" "$(systemctl --user is-active --quiet "app-prueba-mio-$$.scope" && echo 1 || echo 0) $(systemctl --user is-active --quiet "app-prueba-ajeno-$$.scope" && echo 1 || echo 0)"
+	systemctl --user stop "app-prueba-ajeno-$$.scope" 2>/dev/null
 	"$HT" --memory 200M sh -c 'exit 7'; check "con tope, devuelve el código del comando" 7 $?
 	check "y le llega la entrada" hola "$(echo hola | "$HT" --memory 200M cat)"
 else
