@@ -138,7 +138,8 @@ touch "$work/fin-tope"; wait
 # Dos vecinos que llegan juntos cuentan los dos: entra lo que entra, y el que no dijo nada cede por los dos.
 box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
 busy viejo; until_file "$work/on-viejo"
-busy v1 --mem 1G; busy v2 --mem 1G; until_file "$work/on-v1"; until_file "$work/on-v2"
+# Con --turns 3: en una de pocos núcleos corren dos a la vez.
+busy v1 --turns 3 --mem 1G; busy v2 --turns 3 --mem 1G; until_file "$work/on-v1"; until_file "$work/on-v2"
 until_status "tope 2.3G (no dijo --mem)"
 check "cede por los dos" 1 "$("$HT" --status | grep -c 'tope 2.3G (no dijo --mem)')"
 touch "$work"/fin-{v1,v2,viejo}; wait
