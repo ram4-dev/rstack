@@ -133,7 +133,7 @@ check "un secreto en los argumentos no se muestra" 0 "$("$HT" --mem 1G sh -c '"$
 # El tiempo cuenta desde que corre.
 said=$("$HT" --mem 1G --time 6s sh -c 'trap "" TERM; sleep 60 & echo $! >"$0/hijo"; sleep 60' "$work" 2>&1); check "pasado su tiempo lo corta con 124" 124 $?
 has "avisa antes" "lleva 5 s corriendo" "$said"
-has "y dice cómo darle más" "heavy-turn --time 1m sh -c" "$said"
+has "y dice cómo darle más" "heavy-turn --memory 1G --time 1m sh -c" "$said"
 check "y no quedan hijos" no "$(kill -0 "$(cat "$work/hijo")" 2>/dev/null && echo sí || echo no)"
 
 # El hook de las firmas de ael no conoce las opciones nuevas: se rechazan.
@@ -154,9 +154,9 @@ fi
 
 # Sin el tope del kernel, el vigilante. Un systemd-run que falla es como no tenerlo.
 printf '#!/bin/sh\nexit 1\n' >"$work/fake/systemd-run"; chmod +x "$work/fake/systemd-run"
-said=$(PATH=$work/fake:$PATH "$HT" --mem 40M sh -c 'perl -e "\$x = q(a) x (90 << 20); sleep 20"; echo siguió' 2>&1); check "sin systemd, el que se pasa muere" 137 $?
+said=$(PATH=$work/fake:$PATH "$HT" --mem 40M --time 5m sh -c 'perl -e "\$x = q(a) x (90 << 20); sleep 20"; echo siguió' 2>&1); check "sin systemd, el que se pasa muere" 137 $?
 has "con lo que usó" "lo cortó su tope de memoria: llegó a usar" "$said"
-has "y el comando para repetirlo" "heavy-turn --mem 1G sh -c" "$said"
+has "y el comando para repetirlo" "heavy-turn --mem 1G --time 5m sh -c" "$said"
 check "y no sigue" 0 "$(grep -c '^siguió' <<<"$said")"
 check "no quedan archivos de turnos" 0 "$(find "$HEAVY_TURN_DIR" -name '[tew]-*' | grep -c .)"
 unset HEAVY_TURN_MEMINFO

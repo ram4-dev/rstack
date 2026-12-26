@@ -490,8 +490,10 @@ again() { # las opciones y el comando, listos para pegar
 }
 if [[ $ended == time && -z $cut ]]; then
 	say "lo corté: pasó su tiempo máximo de $(ago "$most"). Para darle más:"
-	if is_ael "$@"; then say "  HEAVY_TURN_TIME=$((most * 2 / 60 + 1))m $(again "$@")"
-	else say "  $(again --time $((most * 2 / 60 + 1))m "$@")"; fi
+	kept=()
+	((need > 0)) && kept=(--memory "$memory")
+	if is_ael "$@"; then say "  HEAVY_TURN_TIME=$((most * 2 / 60 + 1))m $(again ${kept[@]+"${kept[@]}"} "$@")"
+	else say "  $(again ${kept[@]+"${kept[@]}"} --time $((most * 2 / 60 + 1))m "$@")"; fi
 	exit 124
 fi
 if [[ -z $cut ]] && ((code != 0 && cap > 0)) && { [[ $ended == memory ]] || [[ ${killed:-0} =~ ^[1-9] ]] || [[ -n $scope && -z $killed && $code == 137 ]]; }; then
@@ -503,8 +505,10 @@ if [[ -z $cut ]] && ((code != 0 && cap > 0)) && { [[ $ended == memory ]] || [[ $
 	((ask > most_here && most_here * 1024 > peak)) && ask=$most_here
 	if ((total == 0 || ask <= most_here)); then
 		option=--mem
-		is_ael "$@" && option=--memory
-		say "para repetirlo con más: $(again "$option" "${ask}G" "$@")"
+		kept=()
+		[[ $longest == 60m ]] || kept=(--time "$longest")
+		is_ael "$@" && option=--memory kept=()
+		say "para repetirlo con más: $(again "$option" "${ask}G" ${kept[@]+"${kept[@]}"} "$@")"
 	else
 		say "en esta máquina no entra con más: probá en una de más memoria, con --mem ${ask}G"
 	fi
