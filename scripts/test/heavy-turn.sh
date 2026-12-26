@@ -132,7 +132,7 @@ check "un secreto en los argumentos no se muestra" 0 "$("$HT" --mem 1G sh -c '"$
 
 # El tiempo cuenta desde que corre.
 said=$("$HT" --mem 1G --time 6s sh -c 'trap "" TERM; sleep 60 & echo $! >"$0/hijo"; sleep 60' "$work" 2>&1); check "pasado su tiempo lo corta con 124" 124 $?
-has "avisa antes" "lleva 5 s corriendo" "$said"
+has "avisa antes" " s corriendo; en " "$said"
 has "y dice cómo darle más" "heavy-turn --memory 1G --time 1m sh -c" "$said"
 check "y no quedan hijos" no "$(kill -0 "$(cat "$work/hijo")" 2>/dev/null && echo sí || echo no)"
 
