@@ -3,7 +3,7 @@
 # Uso: heavy-turn [--mem TAMAÑO] [--memory TOPE|none] [--time DURACIÓN|none] [--wait SEGUNDOS] [--turns N] [--] comando...
 #      heavy-turn --status
 # --mem 3G: lo que necesita, y su tope. Corre al lado de otros que también lo dicen, si entran.
-# --memory 3G, o nada: solo un tope. Toma el turno entero: espera a que terminen los demás y nadie entra a su lado.
+# --memory 3G, o nada: solo un tope. Va por turnos, uno cada 4 núcleos y 8 GB, y nunca al lado de uno con --mem.
 # docs/heavy-turn.md explica cada opción. Un solo archivo, sin dependencias: bash (también el 3.2 de macOS), flock o
 # perl para los turnos y, para el tope que pone el kernel, systemd.
 set -u
@@ -47,11 +47,11 @@ memory_now() {
 memory_now
 
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-# Los turnos que cuentan las versiones de antes: uno cada 4 núcleos y 8 GB.
+# Los que no dicen cuánto necesitan: uno cada 4 núcleos y 8 GB, como siempre.
 by_memory=$(((total + 1024) / 8192))
 old=$((cores / 4 < by_memory ? cores / 4 : by_memory))
 old=$((old < 1 ? 1 : old))
-# Cuántos con --mem a la vez, si entran. Uno que no lo dice corre solo.
+# Cuántos con --mem a la vez, si entran. Nunca mezclados con los otros.
 at_once=$((cores / 2 < 2 ? 2 : cores / 2))
 # Lo que queda siempre libre para el resto de la máquina: 1 GB hasta 8 GB de RAM, 1,5 desde ahí. En una de menos de 4,
 # un cuarto. Lo mismo en el balanceador de Pi Roam y en dispatch-config.mjs.
@@ -234,16 +234,17 @@ name=$(name_of "$@")
 note() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$$" "$2" "$reserve" "$cap" "$3" "$kind" "$name" 1<>"$mine"; } 2>/dev/null
 
 # ¿Puede correr ahora uno de la clase $1 que necesita $2? Si no, `why` dice qué falta. Lado a lado corren solo los que
-# dijeron cuánto necesitan: cualquier otro toma el turno entero.
+# dijeron cuánto necesitan. Los demás van por turnos, y nunca con uno de esos.
 fits() {
 	why=
-	if ((alone || (running > 0 && running >= at_once))) || [[ $1 == u && $running -gt 0 ]]; then why=turn
+	if [[ $1 == u ]] && ((declared > 0 || others >= old)); then why=turn
+	elif [[ $1 == d ]] && ((others > 0 || (declared > 0 && declared >= at_once))); then why=turn
 	elif ((total > 0 && $2 > 0 && $2 > room)); then why=memory; fi
 	[[ -z $why ]]
 }
 admit() { # clase, lo que reserva, lo que ya usa
-	running=$((running + 1))
-	[[ $1 == u ]] && alone=1
+	if [[ $1 == u ]]; then others=$((others + 1)); return; fi
+	declared=$((declared + 1))
 	(($2 > $3)) && room=$((room - $2 + $3))
 	return 0
 }
@@ -254,7 +255,7 @@ my_turn() {
 	now=$(date +%s)
 	memory_now
 	scan
-	running=0 alone=0 spent=0 ahead=0 blocker=
+	declared=0 others=0 spent=0 ahead=0 blocker=
 	room=$((avail - floor))
 	for ((i = 0; i < jobs; i++)); do
 		[[ ${j_state[i]} == run ]] || continue

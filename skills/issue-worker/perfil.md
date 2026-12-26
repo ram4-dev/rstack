@@ -30,7 +30,7 @@ heavy-turn --mem 2G npm test
 heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un solo turno
 ```
 
-- **Decí cuánta memoria necesita, con `--mem`.** Así corre al lado de otros en vez de esperar a que terminen. Es también su tope: si se pasa, muere y dice con cuánto repetirlo. Sin `--mem` toma el turno entero, y espera a que terminen los demás. Con `ael`, `HEAVY_TURN_MEM=2G heavy-turn ael …`.
+- **Decí cuánta memoria necesita, con `--mem`.** Así corre al lado de otros en vez de esperar a que terminen. Es también su tope: si se pasa, muere y dice con cuánto repetirlo. Sin `--mem` va por turnos, y espera a que terminen los que sí lo dicen. Con `ael`, `HEAVY_TURN_MEM=2G heavy-turn ael …`.
 - **Un 69 quiere decir que no entra en esta máquina.** No insistas: decíselo a tu Captain, que lo mande a una más grande.
 - **A los 120 minutos de correr lo corta con 124.** Si tarda más, `--time 4h`.
 

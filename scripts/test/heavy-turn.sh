@@ -115,7 +115,7 @@ for way in "" "--memory 2G"; do
 	busy solo $way; until_file "$work/on-solo"
 	before=$("$HT" --status | grep '^corre' | sed 's/.*tope //')
 	check "nadie entra al lado de uno con «${way}»: ni --mem" 75 "$("$HT" --mem 1G --wait 1 true 2>/dev/null; echo $?)"
-	check "ni otro igual" 75 "$("$HT" --memory 1G --turns 3 --wait 1 true 2>/dev/null; echo $?)"
+	check "ni otro igual, con un turno" 75 "$("$HT" --memory 1G --turns 1 --wait 1 true 2>/dev/null; echo $?)"
 	check "y su tope no se mueve" "$before" "$("$HT" --status | grep '^corre' | sed 's/.*tope //')"
 	touch "$work/fin-solo"; wait; rm -f "$work"/on-* "$work"/fin-*
 	busy vecino --mem 3G; until_file "$work/on-vecino"
@@ -128,6 +128,18 @@ for way in "" "--memory 2G"; do
 	check "le toca después" 1 "$("$HT" --status | grep -c '^corre')"
 	touch "$work/fin-solo"; wait
 done
+# En una máquina grande, los que no dicen --mem siguen de a uno cada 4 núcleos y 8 GB, con su tope de siempre.
+mkdir -p "$work/ocho"; printf '#!/bin/sh\n[ "$1" = _NPROCESSORS_ONLN ] && echo 8\n' >"$work/ocho/getconf"; chmod +x "$work/ocho/getconf"
+(PATH=$work/ocho:$PATH; box 16000 14000; rm -f "$work"/on-* "$work"/fin-*
+	busy a; busy b --memory 3G; until_file "$work/on-a"; until_file "$work/on-b"
+	check "con 8 núcleos y 16 GB corren dos sin --mem" 2 "$("$HT" --status | grep -c '^corre')"
+	check "cada uno con su tope" "tope 3.0G tope 6.8G " "$("$HT" --status | grep -o 'tope [0-9.]*G' | sort | tr '\n' ' ')"
+	check "un tercero espera" 75 "$("$HT" --memory 1G --wait 1 true 2>/dev/null; echo $?)"
+	touch "$work/fin-a"; for _ in $(seq 100); do [[ $("$HT" --status | grep -c '^corre') == 1 ]] && break; sleep 0.1; done
+	check "con un turno libre, uno con --mem igual no se mezcla" 75 "$("$HT" --mem 1G --wait 1 true 2>/dev/null; echo $?)"
+	check "y otro sin --mem entra" bien "$("$HT" --wait 2 echo bien 2>/dev/null)"
+	touch "$work/fin-b"; wait; exit $failed) || failed=1
+
 # Dos que llegan juntos: si no entran los dos, corre uno.
 box 7800 5500; rm -f "$work"/on-* "$work"/fin-*
 busy v1 --mem 3G; busy v2 --mem 3G; sleep 3
