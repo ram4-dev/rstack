@@ -2,13 +2,15 @@
 # Corre un comando pesado (una suite, un build, ael) cuando entra en la memoria de esta máquina, y con un tope.
 # Uso: heavy-turn [--mem TAMAÑO] [--memory TOPE|none] [--time DURACIÓN|none] [--wait SEGUNDOS] [--turns N] [--] comando...
 #      heavy-turn --status
+# --mem 3G: lo que necesita, y su tope. Corre al lado de otros que también lo dicen, si entran.
+# --memory 3G, o nada: solo un tope. Toma el turno entero: espera a que terminen los demás y nadie entra a su lado.
 # docs/heavy-turn.md explica cada opción. Un solo archivo, sin dependencias: bash (también el 3.2 de macOS), flock o
 # perl para los turnos y, para el tope que pone el kernel, systemd.
 set -u
 
 say() { printf 'heavy-turn: %s\n' "$*" >&2; }
 die() { say "$*"; exit 64; }
-usage() { sed -n '3,4s/^# //p' "$0" >&2; exit 64; }
+usage() { sed -n '3,6s/^# //p' "$0" >&2; exit 64; }
 whole() { [[ $1 =~ ^[0-9]{1,9}$ ]] || die "$2 tiene que ser un número entero: $1"; }
 # Megas, en palabras: 1536 -> 1.5G.
 size() { if (($1 < 1024)); then printf '%sM' "$1"; else printf '%s.%sG' $(($1 / 1024)) $(($1 % 1024 * 10 / 1024)); fi; }
