@@ -8,7 +8,7 @@
 // La clave `auditoría de UI` del perfil llega por `--modo` (aviso, frena o no) y `--rutas`.
 // Sale 0 con JSON en stdout, o distinto de 0 con el error en stderr y nada en stdout.
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync, statSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
@@ -49,6 +49,7 @@ export function parseAuditConfig(text) {
     problems.push('sources: tiene que ser una lista con al menos una fuente');
   }
   const sources = [];
+  const seenRepos = new Map();
   for (const [index, source] of (Array.isArray(raw.sources) ? raw.sources : []).entries()) {
     const where = `sources[${index}]`;
     if (!isObject(source)) {
@@ -59,7 +60,13 @@ export function parseAuditConfig(text) {
       if (!['repo', 'commit', 'paths'].includes(key)) problems.push(`${where}: no conozco la clave "${key}" (van: repo, commit, paths)`);
     }
     const {repo, commit, paths} = source;
-    if (typeof repo !== 'string' || !REPO.test(repo)) problems.push(`${where}.repo: tiene que ser owner/nombre`);
+    if (typeof repo !== 'string' || !REPO.test(repo) || repo.split('/').some(segment => segment === '.' || segment === '..')) {
+      problems.push(`${where}.repo: tiene que ser owner/nombre, sin segmentos . ni ..`);
+    } else {
+      const key = repo.toLowerCase();
+      if (seenRepos.has(key)) problems.push(`${where}.repo: "${repo}" está repetida (ya está en ${seenRepos.get(key)})`);
+      else seenRepos.set(key, where);
+    }
     if (typeof commit !== 'string' || !SHA.test(commit)) problems.push(`${where}.commit: tiene que ser un SHA de 40 caracteres`);
     if (!Array.isArray(paths) || !paths.length) problems.push(`${where}.paths: tiene que ser una lista con al menos una ruta`);
     else {
@@ -232,6 +239,20 @@ export function isUiFile(file, ownPaths = []) {
 }
 
 export function changedPaths({base, head, cwd = process.cwd()}) {
+  let stats;
+  try {
+    stats = statSync(cwd);
+  } catch {
+    throw new Error(`La carpeta "${cwd}" no existe o no se puede leer.`);
+  }
+  if (!stats.isDirectory()) throw new Error(`"${cwd}" no es una carpeta.`);
+  try {
+    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch {
+    throw new Error(`La carpeta "${cwd}" no es un repositorio git.`);
+  }
   const resolve = (ref, label) => {
     if (typeof ref !== 'string' || !ref.trim()) throw new Error(`Falta ${label}.`);
     try {

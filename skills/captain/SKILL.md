@@ -62,7 +62,7 @@ Si el Architect del proyecto no está o quedó archivado, reponelo como dice tu 
 
 ## Calidad
 
-Son dos puertas, y su detalle está en [`issue-dispatch`](../issue-dispatch/SKILL.md#5-verificar). La PR pasa a lista con el `PASS` de un verifier independiente sobre su HEAD actual y en verde los checks que corren en borrador. Si la PR toca UI, corre además la auditoría de UI en paralelo; un grave confirmado bloquea solo con `frena`, y la PR no pasa a lista sin la auditoría o sin decir por qué no la tuvo. Se mergea cuando, ya en lista y en ese mismo HEAD, están en verde todos los requeridos. Un commit nuevo borra el `PASS`: se verifica otra vez. El informe del worker no reemplaza al verifier, y vos tampoco.
+Son dos puertas, y su detalle está en [`issue-dispatch`](../issue-dispatch/SKILL.md#5-verificar). La PR pasa a lista con el `PASS` de un verifier independiente sobre su HEAD actual y en verde los checks que corren en borrador. Si la PR toca UI, corre además la auditoría de UI en paralelo, una vez por PR (se repite en un HEAD nuevo solo si el diff agrega una pantalla o un componente); un grave confirmado bloquea solo con `frena`, y la PR no pasa a lista sin la auditoría o sin decir por qué no la tuvo. Se mergea cuando, ya en lista y en ese mismo HEAD, están en verde todos los requeridos. Un commit nuevo borra el `PASS`: se verifica otra vez. El informe del worker no reemplaza al verifier, y vos tampoco.
 
 ## Merge
 

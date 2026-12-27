@@ -74,6 +74,17 @@ test('the pinned config is valid and requires 40-character SHAs', () => {
     );
   }
   assert.throws(() => parseAuditConfig(JSON.stringify({sources: [{...source, repo: 'sin-owner'}]})), /repo: tiene que ser owner\/nombre/);
+  for (const repo of ['../b', 'a/..', './b', 'a/.']) {
+    assert.throws(() => parseAuditConfig(JSON.stringify({sources: [{...source, repo}]})), /repo: tiene que ser owner\/nombre/, repo);
+  }
+  assert.throws(
+    () => parseAuditConfig(JSON.stringify({sources: [source, {...source, paths: ['skills/y']}]})),
+    /repo: "a\/b" está repetida \(ya está en sources\[0\]\)/,
+  );
+  assert.throws(
+    () => parseAuditConfig(JSON.stringify({sources: [source, {...source, repo: 'A/B'}]})),
+    /repetida/,
+  );
   assert.throws(() => parseAuditConfig(JSON.stringify({sources: [{...source, paths: []}]})), /paths: tiene que ser una lista/);
   assert.throws(() => parseAuditConfig(JSON.stringify({sources: [{...source, paths: ['/abs']}]})), /ruta relativa/);
   assert.throws(() => parseAuditConfig(JSON.stringify({sources: [source], extra: true})), /no conozco la clave "extra"/);
@@ -107,6 +118,40 @@ test('the CLI checks the config and reports invalid config or refs as errors, ne
     assert.notEqual(badRef.status, 0);
     assert.equal(badRef.stdout.trim(), '');
     assert.match(badRef.stderr, new RegExp(`La ref ${label}`));
+  }
+});
+
+test('--check rejects a repo with . or .. segments and repeated sources', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rstack-ui-audit-config-'));
+  const source = {repo: 'a/b', commit: 'a'.repeat(40), paths: ['skills/x']};
+  const cases = [
+    ['punto', {sources: [{...source, repo: '../b'}]}, /sin segmentos \. ni \.\./],
+    ['repetida', {sources: [source, {...source, paths: ['skills/y']}]}, /repetida/],
+  ];
+  for (const [name, config, message] of cases) {
+    const path = join(dir, `${name}.json`);
+    writeFileSync(path, JSON.stringify(config));
+    const result = run(dir, ['--check', '--config', path]);
+    assert.equal(result.status, 2, name);
+    assert.equal(result.stdout.trim(), '', name);
+    assert.match(result.stderr, message, name);
+  }
+});
+
+test('--repo names a folder that does not exist or is not a git repo', () => {
+  const {dir: repo, base, head} = withDiff({'src/App.tsx': 'export const App = () => null;\n'});
+  const missing = join(tmpdir(), 'rstack-ui-audit-no-existe');
+  const notRepo = mkdtempSync(join(tmpdir(), 'rstack-ui-audit-no-git-'));
+  for (const [folder, cause] of [
+    [missing, /no existe/],
+    [notRepo, /no es un repositorio git/],
+  ]) {
+    const result = run(repo, ['--base', base, '--head', head, '--repo', folder]);
+    assert.equal(result.status, 2, folder);
+    assert.equal(result.stdout.trim(), '', folder);
+    assert.ok(result.stderr.includes(folder), result.stderr);
+    assert.match(result.stderr, cause, folder);
+    assert.doesNotMatch(result.stderr, /La ref base/, folder);
   }
 });
 
