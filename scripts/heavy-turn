@@ -156,11 +156,12 @@ alive() {
 # Los pedidos vivos, en orden, en listas paralelas. Otro usuario puede escribir ahí: solo entra lo que es un número.
 scan() {
 	jobs=0
-	local path a b c d e f g h
+	local path a= b= c= d= e= f= g= h=
 	for path in "$dir"/t-*; do
 		[[ $path =~ /t-[0-9]{9}$ && $path != "${mine:-}" ]] || continue
 		if ! alive "$path"; then rm -f "$path" "${path/t-/e-}" "${path/t-/w-}" "${path/t-/g-}" 2>/dev/null; continue; fi
-		IFS=$'\t' read -r a b c d e f g h <"$path" 2>/dev/null
+		# El dueño puede terminar y borrar el archivo entre alive y acá; si no se puede leer, ya no cuenta.
+		{ IFS=$'\t' read -r a b c d e f g h <"$path"; } 2>/dev/null || continue
 		[[ $a =~ ^(run|wait)$ && "$b$c$d$e$f" =~ ^[0-9]+$ && $g =~ ^[ud]$ ]] || continue
 		j_state[jobs]=$a j_pid[jobs]=$b j_since[jobs]=$c j_reserve[jobs]=$d j_cap[jobs]=$e j_used[jobs]=$f j_kind[jobs]=$g
 		j_name[jobs]=${h//[^[:alnum:] ._:@\/-]/} j_path[jobs]=$path

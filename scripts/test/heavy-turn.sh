@@ -187,6 +187,26 @@ done
 touch "$work/fin-tapa"; wait
 check "por orden de llegada" "1 2 3 4 5" "$(tr '\n' ' ' <"$work/orden" | sed 's/ $//')"
 
+# Un pedido que termina justo mientras otro lo mira no hace caer al que mira: su archivo desaparece entre que se
+# comprueba que vive y se lee.
+if command -v flock >/dev/null; then
+	rm -rf "$HEAVY_TURN_DIR"; mkdir -p "$HEAVY_TURN_DIR" "$work/falso-flock"
+	real_flock=$(type -P flock)
+	printf '#!/bin/sh\n[ "$*" = "-s -w 0 6" ] && [ -n "${ROMPE_ARCHIVO:-}" ] && rm -f "$ROMPE_ARCHIVO"\nexec %s "$@"\n' "$real_flock" >"$work/falso-flock/flock"
+	chmod +x "$work/falso-flock/flock"
+	: >"$HEAVY_TURN_DIR/t-000000001"
+	( exec 8<"$HEAVY_TURN_DIR/t-000000001"; flock -x 8
+		printf 'run\t%s\t%s\t1\t1\t0\td\totro\n' "$$" "$(date +%s)" >"$HEAVY_TURN_DIR/t-000000001"
+		touch "$work/listo"
+		for _ in $(seq 100); do [[ -e $HEAVY_TURN_DIR/t-000000001 ]] || break; sleep 0.1; done ) &
+	until_file "$work/listo"
+	rm -f "$work/despues"
+	out=$(PATH=$work/falso-flock:$PATH ROMPE_ARCHIVO="$HEAVY_TURN_DIR/t-000000001" "$HT" --mem 1G sh -c 'touch "$0/despues"' "$work" 2>&1); code=$?
+	check "si el archivo de otro desaparece mientras lo mira, el pedido corre igual" "0 sí" "$code $([[ -e $work/despues ]] && echo sí || echo no)"
+	wait
+	rm -rf "$HEAVY_TURN_DIR" "$work/listo"
+fi
+
 # Los livianos no se le adelantan para siempre a uno grande.
 rm -f "$work"/on-* "$work"/fin-*; box 7800 5000
 busy uno --mem 2G; until_file "$work/on-uno"
