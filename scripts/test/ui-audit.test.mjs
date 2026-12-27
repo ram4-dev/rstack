@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {audit, isUiFile, loadAuditConfig, parseAuditConfig} from '../ui-audit.mjs';
+import {FIRST_LEVEL_IGNORED, audit, compileRoutePatterns, isUiFile, loadAuditConfig, parseAuditConfig} from '../ui-audit.mjs';
 import './tmp.mjs';
 
 const SCRIPT = join(import.meta.dirname, '..', 'ui-audit.mjs');
@@ -135,7 +135,9 @@ test('tests, generated files, docs and backend do not count as UI', () => {
     'src/__tests__/Button.tsx': 'x\n',
     'tests/page.tsx': 'x\n',
     'dist/theme.css': 'x\n',
-    'src/generated/theme.css': 'x\n',
+    'packages/web/dist/theme.css': 'x\n',
+    'packages/web/tests/page.tsx': 'x\n',
+    'frontend/src/node_modules/pkg/App.tsx': 'x\n',
     'src/theme.min.css': 'x\n',
     'docs/guia.md': 'x\n',
     'src/server.ts': 'x\n',
@@ -182,35 +184,114 @@ test('non-ASCII, quoted and tab file names count as UI', () => {
   assert.deepEqual(result.archivos, ['src/a"b.css', 'src/tab\tname.css', 'src/ñandú.tsx']);
 });
 
-test('excluded folders apply at the root and inside workspace packages, and --rutas wins', () => {
-  for (const file of ['src/build/Wizard.tsx', 'src/out/Panel.tsx', 'app/test/page.tsx', 'src/my-test.tsx']) {
-    assert.equal(isUiFile(file), true, file);
+test('excluded folders table: root, package and frontend, first level and deeper, also through git diff', () => {
+  const expected = new Map();
+  const expectedNames = [
+    'dist', 'build', 'out', 'coverage', 'cache', '.cache', '.next', '.nuxt', '.svelte-kit',
+    '.output', '.turbo', 'vendor', 'generated', '__generated__',
+    'test', 'tests', 'spec', 'specs', 'e2e', 'cypress', 'playwright',
+  ];
+  assert.deepEqual([...FIRST_LEVEL_IGNORED].sort(), [...expectedNames].sort());
+
+  for (const name of expectedNames) {
+    expected.set(`${name}/file.tsx`, false);
+    expected.set(`src/${name}/file.tsx`, true);
+    expected.set(`packages/web/${name}/file.tsx`, false);
+    expected.set(`packages/web/src/${name}/file.tsx`, true);
+    expected.set(`frontend/${name}/file.tsx`, true);
+    expected.set(`frontend/src/${name}/file.tsx`, true);
   }
-  for (const file of ['dist/theme.css', 'tests/page.tsx', 'src/App.test.tsx', 'src/generated/theme.css', 'packages/web/dist/theme.css', 'packages/web/tests/page.tsx', 'packages/web/src/__tests__/Button.tsx']) {
-    assert.equal(isUiFile(file), false, file);
+  for (const name of ['node_modules', '__tests__', '__test__']) {
+    expected.set(`${name}/file.tsx`, false);
+    expected.set(`src/${name}/file.tsx`, false);
+    expected.set(`packages/web/${name}/file.tsx`, false);
+    expected.set(`packages/web/src/${name}/file.tsx`, false);
+    expected.set(`frontend/${name}/file.tsx`, false);
+    expected.set(`frontend/src/${name}/file.tsx`, false);
   }
+  for (const file of [
+    'apps/web/app/coverage/page.tsx',
+    'packages/ui/src/components/build/BuildBadge.tsx',
+    'apps/web/src/features/test/TestRunner.tsx',
+    'app/coverage/page.tsx',
+    'src/components/build/BuildBadge.tsx',
+    'src/build/Wizard.tsx',
+    'src/out/Panel.tsx',
+    'app/test/page.tsx',
+    'src/test/test-utils.tsx',
+    'frontend/src/test/test-utils.tsx',
+    'frontend/dist/app.css',
+    'client/build/static/main.css',
+    'src/my-test.tsx',
+    'src/generated/theme.css',
+  ]) expected.set(file, true);
+  for (const file of [
+    'apps/web/coverage/page.tsx',
+    'apps/web/tests/page.tsx',
+    'packages/web/dist/theme.css',
+    'packages/web/tests/page.tsx',
+    'packages/web/generated/theme.css',
+    'src/App.test.tsx',
+    'src/App.spec.jsx',
+    'src/__tests__/Button.tsx',
+    'frontend/src/App.spec.jsx',
+    'packages/web/src/styles.min.css',
+    'packages/web/src/schema.generated.tsx',
+  ]) expected.set(file, false);
+
+  for (const [file, value] of expected) assert.equal(isUiFile(file), value, file);
+
+  const files = Object.fromEntries([...expected.keys()].map(file => [file, 'x\n']));
+  const {dir, base, head} = withDiff(files);
+  const result = json(run(dir, ['--base', base, '--head', head]));
+  assert.equal(result.tocaUI, true);
+  const expectedUi = [...expected].filter(([, value]) => value).map(([file]) => file).sort();
+  assert.deepEqual(result.archivos, expectedUi);
+});
+
+test('--rutas supports braces, case-insensitive, and explicit exclusions that win over everything', () => {
+  assert.equal(isUiFile('app/views/a.erb', ['*.{erb,haml}']), true);
+  assert.equal(isUiFile('app/views/a.HAML', ['*.{erb,haml}']), true);
+  assert.equal(isUiFile('app/views/a.txt', ['*.{erb,haml}']), false);
+  assert.equal(isUiFile('web/a.ERB', ['*.erb']), true);
+  assert.equal(isUiFile('frontend/dist/app.css', ['!frontend/dist/**']), false);
+  assert.equal(isUiFile('frontend/dist/app.css', ['frontend/dist/**', '!frontend/dist/**']), false);
   assert.equal(isUiFile('tests/visual/snap.png'), false);
   assert.equal(isUiFile('tests/visual/snap.png', ['tests/visual/**']), true);
   assert.equal(isUiFile('src/App.test.tsx', ['src/App.test.tsx']), true);
-  assert.equal(isUiFile('web/a.ERB', ['*.erb']), true);
+  assert.equal(isUiFile('src/test/test-utils.tsx', ['!src/test/**']), false);
 
   const {dir, base, head} = withDiff({
-    'src/build/Wizard.tsx': 'x\n',
-    'app/test/page.tsx': 'x\n',
-    'src/my-test.tsx': 'x\n',
-    'packages/web/dist/theme.css': 'x\n',
-    'packages/web/tests/page.tsx': 'x\n',
+    'frontend/dist/app.css': 'x\n',
+    'frontend/src/test/test-utils.tsx': 'x\n',
+    'app/views/a.erb': '<h1>Hola</h1>\n',
+    'app/views/b.haml': '%h1 Hola\n',
   });
-  const result = json(run(dir, ['--base', base, '--head', head]));
-  assert.equal(result.tocaUI, true);
-  assert.deepEqual(result.archivos, ['app/test/page.tsx', 'src/build/Wizard.tsx', 'src/my-test.tsx']);
+  const filtered = json(run(dir, ['--base', base, '--head', head, '--rutas', '!frontend/dist/**, !frontend/src/test/**, *.{erb,haml}']));
+  assert.equal(filtered.tocaUI, true);
+  assert.deepEqual(filtered.archivos, ['app/views/a.erb', 'app/views/b.haml']);
 
-  const visual = withDiff({'tests/visual/home.tsx': 'x\n'});
-  assert.equal(json(run(visual.dir, ['--base', visual.base, '--head', visual.head])).tocaUI, false);
-  assert.equal(json(run(visual.dir, ['--base', visual.base, '--head', visual.head, '--rutas', 'tests/visual/**'])).tocaUI, true);
+  const onlyDist = withDiff({'frontend/dist/app.css': 'x\n'});
+  assert.equal(json(run(onlyDist.dir, ['--base', onlyDist.base, '--head', onlyDist.head])).tocaUI, true);
+  assert.equal(json(run(onlyDist.dir, ['--base', onlyDist.base, '--head', onlyDist.head, '--rutas', 'frontend/dist/**'])).tocaUI, true);
+  assert.equal(json(run(onlyDist.dir, ['--base', onlyDist.base, '--head', onlyDist.head, '--rutas', 'frontend/dist/**, !frontend/dist/**'])).tocaUI, false);
+  assert.equal(json(run(onlyDist.dir, ['--base', onlyDist.base, '--head', onlyDist.head, '--rutas', '!frontend/dist/**'])).tocaUI, false);
+});
 
-  const upper = withDiff({'web/a.ERB': '<h1>Hola</h1>\n'});
-  assert.equal(json(run(upper.dir, ['--base', upper.base, '--head', upper.head, '--rutas', '*.erb'])).tocaUI, true);
+test('unsupported route patterns fail with a nonzero exit code and no JSON', () => {
+  for (const pattern of ['*.{erb', '*.{erb,}', 'app/[id]/*.tsx', 'app/views/*.erb|app/views/*.haml', 'app/@(a|b)/*.tsx']) {
+    assert.throws(() => compileRoutePatterns([pattern]), /patrón no soportado/);
+  }
+  const {dir, base, head} = withDiff({'app/views/a.erb': '<h1>Hola</h1>\n'});
+  for (const pattern of ['*.{erb', 'app/[id]/*.tsx']) {
+    const result = run(dir, ['--base', base, '--head', head, '--rutas', pattern]);
+    assert.notEqual(result.status, 0, pattern);
+    assert.equal(result.stdout.trim(), '', pattern);
+    assert.match(result.stderr, /patrón no soportado/, pattern);
+  }
+  const emptyDiff = run(dir, ['--base', head, '--head', head, '--rutas', '*.{erb']);
+  assert.notEqual(emptyDiff.status, 0);
+  assert.equal(emptyDiff.stdout.trim(), '');
 });
 
 test('the mode no skips the audit, and custom paths add UI outside the defaults', () => {

@@ -20,14 +20,13 @@ export const MODES = ['aviso', 'frena', 'no'];
 export const UI_EXTENSIONS = ['.tsx', '.jsx', '.vue', '.svelte', '.css', '.scss', '.html'];
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const SHA = /^[0-9a-f]{40}$/i;
-const TEST_SEGMENTS = new Set(['__tests__', '__test__', 'test', 'tests', 'spec', 'specs', 'e2e', 'cypress', 'playwright']);
-const GENERATED_SEGMENTS = new Set([
-  'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit',
-  '.output', '.cache', '.turbo', 'vendor', 'generated', '__generated__',
+export const FIRST_LEVEL_IGNORED = new Set([
+  'dist', 'build', 'out', 'coverage', 'cache', '.cache', '.next', '.nuxt', '.svelte-kit',
+  '.output', '.turbo', 'vendor', 'generated', '__generated__',
+  'test', 'tests', 'spec', 'specs', 'e2e', 'cypress', 'playwright',
 ]);
-const IGNORED_SEGMENTS = new Set([...TEST_SEGMENTS, ...GENERATED_SEGMENTS]);
 const WORKSPACE_CONTAINERS = new Set(['packages', 'apps', 'libs', 'services', 'modules']);
-const ALWAYS_IGNORED = new Set(['node_modules', '__tests__', '__test__', 'generated', '__generated__']);
+const ALWAYS_IGNORED = new Set(['node_modules', '__tests__', '__test__']);
 const TEST_FILE = /(^|\.)(test|spec)\.[^.]+$/i;
 const GENERATED_FILE = /\.(min|generated)\.[^.]+$/i;
 
@@ -100,10 +99,53 @@ export function isTestOrGenerated(file) {
   const base = segments.at(-1) ?? '';
   if (TEST_FILE.test(base) || GENERATED_FILE.test(base) || /\.d\.ts$/i.test(base)) return true;
   if (dirs.some(segment => ALWAYS_IGNORED.has(segment))) return true;
-  if (dirs.length && IGNORED_SEGMENTS.has(dirs[0])) return true;
-  const inWorkspacePackage = WORKSPACE_CONTAINERS.has(dirs[0] ?? '') && dirs.length > 2;
-  if (inWorkspacePackage && (IGNORED_SEGMENTS.has(dirs[1]) || dirs.slice(2).some(segment => IGNORED_SEGMENTS.has(segment)))) return true;
+  if (dirs.length && FIRST_LEVEL_IGNORED.has(dirs[0])) return true;
+  if (WORKSPACE_CONTAINERS.has(dirs[0] ?? '') && dirs.length > 2 && FIRST_LEVEL_IGNORED.has(dirs[2])) return true;
   return false;
+}
+
+function expandBraces(pattern) {
+  const open = pattern.indexOf('{');
+  if (open === -1) {
+    if (pattern.includes('}')) throw new Error(`patrón no soportado "${pattern}": llave de cierre sin abrir`);
+    return [pattern];
+  }
+  let depth = 0;
+  let close = -1;
+  for (let index = open; index < pattern.length; index++) {
+    if (pattern[index] === '{') depth++;
+    else if (pattern[index] === '}') {
+      depth--;
+      if (depth === 0) {
+        close = index;
+        break;
+      }
+    }
+  }
+  if (close === -1) throw new Error(`patrón no soportado "${pattern}": falta cerrar la llave`);
+  const before = pattern.slice(0, open);
+  const body = pattern.slice(open + 1, close);
+  const after = pattern.slice(close + 1);
+  const parts = [];
+  let start = 0;
+  depth = 0;
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index];
+    if (char === '{') depth++;
+    else if (char === '}') depth--;
+    else if (char === ',' && depth === 0) {
+      parts.push(body.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  if (parts.length < 2) throw new Error(`patrón no soportado "${pattern}": las llaves llevan alternativas separadas por coma`);
+  const expanded = [];
+  for (const part of parts) {
+    if (!part) throw new Error(`patrón no soportado "${pattern}": alternativa vacía en las llaves`);
+    expanded.push(...expandBraces(before + part + after));
+  }
+  return expanded;
 }
 
 function globToRegExp(glob) {
@@ -124,28 +166,66 @@ function globToRegExp(glob) {
   return new RegExp(`^${out}$`, 'i');
 }
 
-export function matchesOwnPath(file, patterns) {
-  const path = normalize(file);
+function compileEntries(pattern, original, negated) {
+  if (/[\\[\]|]/.test(pattern) || /[@+?!*]\(/.test(pattern)) {
+    throw new Error(`patrón no soportado "${original}": solo uso *, **, ? y {a,b}`);
+  }
+  return expandBraces(pattern).map(value => {
+    const relative = value.replace(/\/+$/, '');
+    if (!relative) throw new Error(`patrón no soportado "${original}": ruta vacía`);
+    return {
+      original,
+      value: relative,
+      regex: /[*?]/.test(relative) ? globToRegExp(relative) : null,
+      hasSlash: relative.includes('/'),
+      shorthand: relative.startsWith('.') && !relative.includes('/'),
+      negated,
+    };
+  });
+}
+
+export function compileRoutePatterns(patterns = []) {
+  if (!Array.isArray(patterns)) throw new Error('Las rutas propias tienen que ser una lista.');
+  const include = [];
+  const exclude = [];
+  for (const raw of patterns) {
+    const text = normalize(String(raw ?? '')).trim();
+    if (!text) throw new Error('Una ruta propia está vacía.');
+    const negated = text.startsWith('!');
+    const body = (negated ? text.slice(1).trim() : text).replace(/^\.\//, '');
+    if (!body) throw new Error(`patrón no soportado "${text}": ruta vacía`);
+    for (const entry of compileEntries(body, text, negated)) (negated ? exclude : include).push(entry);
+  }
+  return {include, exclude};
+}
+
+function matchesEntries(path, entries) {
   const lowerPath = path.toLowerCase();
   const base = path.split('/').at(-1) ?? '';
   const lowerBase = base.toLowerCase();
-  return patterns.some(rawPattern => {
-    const pattern = normalize(String(rawPattern)).trim().replace(/^\.\//, '').replace(/\/+$/, '');
-    if (!pattern) return false;
-    const lowerPattern = pattern.toLowerCase();
-    if (/[*?]/.test(pattern)) {
-      const regex = globToRegExp(pattern);
-      return regex.test(path) || (!pattern.includes('/') && regex.test(base));
+  return entries.some(entry => {
+    if (entry.regex) {
+      return entry.regex.test(path) || (!entry.hasSlash && entry.regex.test(base));
     }
+    const lowerPattern = entry.value.toLowerCase();
     if (lowerPath === lowerPattern || lowerPath.startsWith(`${lowerPattern}/`)) return true;
-    if (pattern.startsWith('.') && !pattern.includes('/') && lowerPath.endsWith(lowerPattern)) return true;
+    if (entry.shorthand && lowerPath.endsWith(lowerPattern)) return true;
     return lowerBase === lowerPattern;
   });
 }
 
+export function matchesOwnPath(file, patterns) {
+  const path = normalize(file);
+  const compiled = Array.isArray(patterns) ? compileRoutePatterns(patterns) : patterns;
+  if (matchesEntries(path, compiled.exclude)) return false;
+  return matchesEntries(path, compiled.include);
+}
+
 export function isUiFile(file, ownPaths = []) {
   const path = normalize(file);
-  if (matchesOwnPath(path, ownPaths)) return true;
+  const compiled = Array.isArray(ownPaths) ? compileRoutePatterns(ownPaths) : ownPaths;
+  if (matchesEntries(path, compiled.exclude)) return false;
+  if (matchesEntries(path, compiled.include)) return true;
   if (isTestOrGenerated(path)) return false;
   const lower = path.toLowerCase();
   return UI_EXTENSIONS.some(extension => lower.endsWith(extension));
@@ -191,8 +271,9 @@ export function changedPaths({base, head, cwd = process.cwd()}) {
 
 export function audit({base, head, modo = 'aviso', rutas = [], cwd = process.cwd()} = {}) {
   if (!MODES.includes(modo)) throw new Error(`El modo es ${MODES.join(', ')}.`);
+  const patterns = compileRoutePatterns(rutas);
   const {baseSha, headSha, paths} = changedPaths({base, head, cwd});
-  const files = paths.filter(path => isUiFile(path, rutas));
+  const files = paths.filter(path => isUiFile(path, patterns));
   const tocaUI = modo !== 'no' && files.length > 0;
   const motivo = modo === 'no'
     ? 'la clave auditoría de UI es no'
@@ -242,12 +323,30 @@ function main() {
   }
 
   try {
-    const rutas = (values.rutas ?? []).flatMap(value => value.split(',')).map(value => value.trim()).filter(Boolean);
+    const rutas = splitRouteArgs(values.rutas ?? []);
     const result = audit({base: values.base, head: values.head, modo: values.modo, rutas, cwd: values.repo ? resolve(values.repo) : process.cwd()});
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     exit(2, error.message);
   }
+}
+
+function splitRouteArgs(values) {
+  const routes = [];
+  for (const value of values) {
+    let depth = 0;
+    let current = '';
+    for (const char of value) {
+      if (char === '{') depth++;
+      else if (char === '}') depth = Math.max(0, depth - 1);
+      if (char === ',' && depth === 0) {
+        if (current.trim()) routes.push(current.trim());
+        current = '';
+      } else current += char;
+    }
+    if (current.trim()) routes.push(current.trim());
+  }
+  return routes;
 }
 
 function exit(code, message) {
