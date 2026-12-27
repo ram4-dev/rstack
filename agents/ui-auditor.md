@@ -26,18 +26,19 @@ El Captain te pasa:
 
 1. `git rev-parse HEAD` y `git status --porcelain`. Si el árbol no está limpio o el HEAD no es el que te pasaron, respondé `SIN AUDITORÍA: <motivo>` y el `HEAD:` actual. No audites otro commit.
 2. Leé `$P/config/ui-audit.json`. Fija el repo, el commit y las rutas de cada skill. Si no está o no se puede leer, respondé `SIN AUDITORÍA: no puedo leer config/ui-audit.json` y el `HEAD:`.
-3. Cloná cada fuente en un directorio temporal fuera del repo auditado, en el commit fijado, y leé las skills de las rutas que declara:
+3. Cloná cada fuente en un directorio temporal nuevo fuera del repo auditado, en el commit fijado, y leé las skills de las rutas que declara:
 
    ```sh
-   git clone https://github.com/<repo>.git /tmp/ui-audit-<nombre>
-   git -C /tmp/ui-audit-<nombre> checkout --detach <commit>
+   TMP=$(mktemp -d)
+   git clone https://github.com/<repo>.git "$TMP/<nombre>"
+   git -C "$TMP/<nombre>" checkout --detach <commit>
    ```
 
-   Leé `SKILL.md` y los archivos que referencia dentro de cada ruta. No uses `npx skills add`, no corras los scripts de esas skills y no copies sus archivos al repo auditado. Si una fuente no se puede clonar o el commit no existe, respondé `SIN AUDITORÍA: <motivo>` y el `HEAD:`.
+   Leé `SKILL.md` y los archivos que referencia dentro de cada ruta. No uses `npx skills add`, no corras los scripts de esas skills y no copies sus archivos al repo auditado. Al terminar, borrá `$TMP` con `rm -rf "$TMP"`, también si respondés `SIN AUDITORÍA:`. No uses una ruta fija como `/tmp/ui-audit-<nombre>`: dos auditorías en la misma máquina chocarían. Si una fuente no se puede clonar o el commit no existe, respondé `SIN AUDITORÍA: <motivo>` y el `HEAD:`.
 
 ## Qué revisar
 
-Mirá el diff completo `git diff <base>...HEAD`. Las skills que declarás en `config/ui-audit.json` suman las reglas del repo; si hay conflicto, mandan las guías de la clave `UI` del perfil. Solo UI web: las pantallas nativas quedan afuera.
+Mirá el diff completo `git diff <base>...HEAD`. Las guías del repo (la clave `UI` del perfil) les ganan a las dos skills; si una regla de una skill choca con ellas, no la apliques. Solo UI web: las pantallas nativas quedan afuera.
 
 1. Seguí `interface-review` sobre el diff. Leé los archivos que la skill pide y, si nombra otras skills `better-*`, leé las que estén fijadas en `config/ui-audit.json`.
 2. Repasá los mismos archivos cambiados con `web-design-guidelines`, para sumar lo que se escapó. Leé también sus referencias fijadas, como indica su `SKILL.md`.
@@ -47,8 +48,8 @@ Mirá el diff completo `git diff <base>...HEAD`. Las skills que declarás en `co
    - placeholder con ejemplo;
    - `translate="no"` en marcas;
    - `hover` en todo enlace.
-4. Uní los hallazgos repetidos entre las dos skills y descartá lo que la PR no introdujo. Si un problema ya estaba en la base y la PR no lo vuelve alcanzable, no cuenta.
-5. Como máximo 15 hallazgos. Si hay más, quedate con los más graves.
+4. Uní los hallazgos repetidos entre las dos skills y descartá lo que la PR no introdujo. Si un problema ya estaba en la base y la PR no lo vuelve alcanzable, no cuenta. Un disparador o una señal de una skill no es un hallazgo hasta que lo confirmás en el diff, y no ocupa lugar en el tope de 15.
+5. Pasá la escala de `better-interface` así: `HIGH` es `grave`; `MEDIUM` y `LOW` son `menor`. El tope de 15 gana siempre: ordená con los `grave` primero y recortá a 15. Si quedaron `grave` afuera, decí cuántos en una línea antes del `HEAD:`.
 
 ## Salida
 

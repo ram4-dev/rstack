@@ -174,6 +174,45 @@ test('a deleted or renamed UI file also counts', () => {
   assert.deepEqual(becameUi.archivos, ['src/Button.tsx']);
 });
 
+test('non-ASCII, quoted and tab file names count as UI', () => {
+  const files = {'src/ñandú.tsx': 'x\n', 'src/a"b.css': 'x\n', 'src/tab\tname.css': 'x\n'};
+  const {dir, base, head} = withDiff(files);
+  const result = json(run(dir, ['--base', base, '--head', head]));
+  assert.equal(result.tocaUI, true);
+  assert.deepEqual(result.archivos, ['src/a"b.css', 'src/tab\tname.css', 'src/ñandú.tsx']);
+});
+
+test('excluded folders apply at the root and inside workspace packages, and --rutas wins', () => {
+  for (const file of ['src/build/Wizard.tsx', 'src/out/Panel.tsx', 'app/test/page.tsx', 'src/my-test.tsx']) {
+    assert.equal(isUiFile(file), true, file);
+  }
+  for (const file of ['dist/theme.css', 'tests/page.tsx', 'src/App.test.tsx', 'src/generated/theme.css', 'packages/web/dist/theme.css', 'packages/web/tests/page.tsx', 'packages/web/src/__tests__/Button.tsx']) {
+    assert.equal(isUiFile(file), false, file);
+  }
+  assert.equal(isUiFile('tests/visual/snap.png'), false);
+  assert.equal(isUiFile('tests/visual/snap.png', ['tests/visual/**']), true);
+  assert.equal(isUiFile('src/App.test.tsx', ['src/App.test.tsx']), true);
+  assert.equal(isUiFile('web/a.ERB', ['*.erb']), true);
+
+  const {dir, base, head} = withDiff({
+    'src/build/Wizard.tsx': 'x\n',
+    'app/test/page.tsx': 'x\n',
+    'src/my-test.tsx': 'x\n',
+    'packages/web/dist/theme.css': 'x\n',
+    'packages/web/tests/page.tsx': 'x\n',
+  });
+  const result = json(run(dir, ['--base', base, '--head', head]));
+  assert.equal(result.tocaUI, true);
+  assert.deepEqual(result.archivos, ['app/test/page.tsx', 'src/build/Wizard.tsx', 'src/my-test.tsx']);
+
+  const visual = withDiff({'tests/visual/home.tsx': 'x\n'});
+  assert.equal(json(run(visual.dir, ['--base', visual.base, '--head', visual.head])).tocaUI, false);
+  assert.equal(json(run(visual.dir, ['--base', visual.base, '--head', visual.head, '--rutas', 'tests/visual/**'])).tocaUI, true);
+
+  const upper = withDiff({'web/a.ERB': '<h1>Hola</h1>\n'});
+  assert.equal(json(run(upper.dir, ['--base', upper.base, '--head', upper.head, '--rutas', '*.erb'])).tocaUI, true);
+});
+
 test('the mode no skips the audit, and custom paths add UI outside the defaults', () => {
   const react = withDiff({'src/App.tsx': 'x\n'});
   const off = json(run(react.dir, ['--base', react.base, '--head', react.head, '--modo', 'no']));

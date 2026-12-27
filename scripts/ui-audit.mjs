@@ -22,10 +22,13 @@ const REPO = /^[\w.-]+\/[\w.-]+$/;
 const SHA = /^[0-9a-f]{40}$/i;
 const TEST_SEGMENTS = new Set(['__tests__', '__test__', 'test', 'tests', 'spec', 'specs', 'e2e', 'cypress', 'playwright']);
 const GENERATED_SEGMENTS = new Set([
-  'node_modules', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit',
+  'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit',
   '.output', '.cache', '.turbo', 'vendor', 'generated', '__generated__',
 ]);
-const TEST_FILE = /(^|[._-])(test|spec)\.[^.]+$/i;
+const IGNORED_SEGMENTS = new Set([...TEST_SEGMENTS, ...GENERATED_SEGMENTS]);
+const WORKSPACE_CONTAINERS = new Set(['packages', 'apps', 'libs', 'services', 'modules']);
+const ALWAYS_IGNORED = new Set(['node_modules', '__tests__', '__test__', 'generated', '__generated__']);
+const TEST_FILE = /(^|\.)(test|spec)\.[^.]+$/i;
 const GENERATED_FILE = /\.(min|generated)\.[^.]+$/i;
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -94,9 +97,13 @@ export function isTestOrGenerated(file) {
   const path = normalize(file);
   const segments = path.split('/');
   const dirs = segments.slice(0, -1).map(segment => segment.toLowerCase());
-  if (dirs.some(segment => TEST_SEGMENTS.has(segment) || GENERATED_SEGMENTS.has(segment))) return true;
   const base = segments.at(-1) ?? '';
-  return TEST_FILE.test(base) || GENERATED_FILE.test(base) || /\.d\.ts$/i.test(base);
+  if (TEST_FILE.test(base) || GENERATED_FILE.test(base) || /\.d\.ts$/i.test(base)) return true;
+  if (dirs.some(segment => ALWAYS_IGNORED.has(segment))) return true;
+  if (dirs.length && IGNORED_SEGMENTS.has(dirs[0])) return true;
+  const inWorkspacePackage = WORKSPACE_CONTAINERS.has(dirs[0] ?? '') && dirs.length > 2;
+  if (inWorkspacePackage && (IGNORED_SEGMENTS.has(dirs[1]) || dirs.slice(2).some(segment => IGNORED_SEGMENTS.has(segment)))) return true;
+  return false;
 }
 
 function globToRegExp(glob) {
@@ -114,31 +121,34 @@ function globToRegExp(glob) {
     } else if (char === '?') out += '[^/]';
     else out += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${out}$`);
+  return new RegExp(`^${out}$`, 'i');
 }
 
 export function matchesOwnPath(file, patterns) {
   const path = normalize(file);
+  const lowerPath = path.toLowerCase();
   const base = path.split('/').at(-1) ?? '';
-  return patterns.some(rawnPattern => {
-    const pattern = normalize(String(rawnPattern)).trim().replace(/^\.\//, '').replace(/\/+$/, '');
+  const lowerBase = base.toLowerCase();
+  return patterns.some(rawPattern => {
+    const pattern = normalize(String(rawPattern)).trim().replace(/^\.\//, '').replace(/\/+$/, '');
     if (!pattern) return false;
+    const lowerPattern = pattern.toLowerCase();
     if (/[*?]/.test(pattern)) {
       const regex = globToRegExp(pattern);
       return regex.test(path) || (!pattern.includes('/') && regex.test(base));
     }
-    if (path === pattern || path.startsWith(`${pattern}/`)) return true;
-    if (pattern.startsWith('.') && !pattern.includes('/') && path.toLowerCase().endsWith(pattern.toLowerCase())) return true;
-    return base === pattern;
+    if (lowerPath === lowerPattern || lowerPath.startsWith(`${lowerPattern}/`)) return true;
+    if (pattern.startsWith('.') && !pattern.includes('/') && lowerPath.endsWith(lowerPattern)) return true;
+    return lowerBase === lowerPattern;
   });
 }
 
 export function isUiFile(file, ownPaths = []) {
-  if (isTestOrGenerated(file)) return false;
   const path = normalize(file);
+  if (matchesOwnPath(path, ownPaths)) return true;
+  if (isTestOrGenerated(path)) return false;
   const lower = path.toLowerCase();
-  if (UI_EXTENSIONS.some(extension => lower.endsWith(extension))) return true;
-  return matchesOwnPath(path, ownPaths);
+  return UI_EXTENSIONS.some(extension => lower.endsWith(extension));
 }
 
 export function changedPaths({base, head, cwd = process.cwd()}) {
@@ -156,19 +166,24 @@ export function changedPaths({base, head, cwd = process.cwd()}) {
   const headSha = resolve(head, 'head');
   let output;
   try {
-    output = execFileSync('git', ['diff', '--name-status', '--find-renames', '--find-copies', `${baseSha}...${headSha}`], {
+    output = execFileSync('git', ['diff', '-z', '--name-status', '--find-renames', '--find-copies', `${baseSha}...${headSha}`], {
       cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
     const detail = String(error.stderr ?? '').trim() || error.message;
     throw new Error(`No pude comparar ${base} con ${head}: ${detail}`);
   }
+  const tokens = output.split('\0');
   const paths = [];
-  for (const line of output.split(/\r?\n/).filter(Boolean)) {
-    const parts = line.split('\t');
-    const code = parts[0][0];
-    if (code === 'R' || code === 'C') paths.push(parts[1], parts[2]);
-    else if (parts[1] !== undefined) paths.push(parts[1]);
+  for (let index = 0; index < tokens.length;) {
+    const status = tokens[index++];
+    if (!status) continue;
+    const code = status[0];
+    if (code === 'R' || code === 'C') {
+      paths.push(tokens[index++], tokens[index++]);
+    } else {
+      paths.push(tokens[index++]);
+    }
   }
   const unique = [...new Set(paths.filter(Boolean).map(normalize))].sort();
   return {baseSha, headSha, paths: unique};
