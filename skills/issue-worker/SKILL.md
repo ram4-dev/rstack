@@ -73,7 +73,7 @@ Informale al Captain por el canal directo:
 - qué corriste de `verificar` y `verificar formal`, y su resultado;
 - las decisiones que tomaste, las preguntas abiertas y lo que quedó afuera.
 
-Y terminá el turno. No lances `rstack:verifier`, no esperes el CI ni el veredicto, y no corras los playbooks Babysit ni Shipping: el Captain mira todo eso y te retoma si hay algo que hacer.
+Y terminá el turno. No lances `rstack:verifier` ni `rstack:ui-auditor`, no esperes el CI ni el veredicto, y no corras los playbooks Babysit ni Shipping: el Captain mira todo eso y te retoma si hay algo que hacer.
 
 ## Retomar
 

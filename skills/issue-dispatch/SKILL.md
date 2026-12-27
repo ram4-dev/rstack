@@ -1,6 +1,6 @@
 ---
 name: issue-dispatch
-description: Cómo despacha un Captain los issues listos. Elige el issue, la máquina por la config y la carga medida, y el modelo; abre el worker, lanza el verifier, devuelve los fallos y espera los límites de uso. La usa solo el Captain, en cada despertar.
+description: Cómo despacha un Captain los issues listos. Elige el issue, la máquina por la config y la carga medida, y el modelo; abre el worker, lanza el verifier y la auditoría de UI si la PR toca interfaz, devuelve los fallos y espera los límites de uso. La usa solo el Captain, en cada despertar.
 ---
 
 # Despachar issues
@@ -28,9 +28,9 @@ Empezá por el más viejo, mientras haya lugar en el repo y en las máquinas. Si
 
 ## 2. Elegir la máquina
 
-Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier también la máquina de su worker. Si responde que no hay lugar, vale lo mismo que no tener candidatas. En las demás, elegís vos:
+Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier o un auditor de UI también la máquina de su worker. Si responde que no hay lugar, vale lo mismo que no tener candidatas. En las demás, elegís vos:
 
-**Contar** es primero: cuántas sesiones de worker y de verifier hay activas en cada máquina, sumando las de todos los Captains. Activa es la que está trabajando o esperando una respuesta; una que ya informó y terminó su turno no ocupa lugar. El Architect tampoco.
+**Contar** es primero: cuántas sesiones de worker y de verifier hay activas en cada máquina, sumando las de todos los Captains. El auditor de UI cuenta como verifier para el cupo y la carga. Activa es la que está trabajando o esperando una respuesta; una que ya informó y terminó su turno no ocupa lugar. El Architect tampoco.
 
 ```sh
 node $P/scripts/machine-load.mjs --role worker --repo <owner/repo> --complexity <low|medium|high> \
@@ -45,7 +45,7 @@ Si el repo tiene `.rstack/machine-setup.sh`, corre una vez por máquina, antes d
 
 ## 3. Elegir el modelo
 
-Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementation` para el worker y `verifier` para el verifier. Pasá `reasoning_mode` solo si no es `null`. La complejidad decide la máquina, no el modelo. Si ese modelo no está disponible, el issue espera: no elijas otro.
+Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementation` para el worker y `verifier` para el verifier y el auditor de UI. Pasá `reasoning_mode` solo si no es `null`. La complejidad decide la máquina, no el modelo. Si ese modelo no está disponible, el issue espera: no elijas otro.
 
 ## 4. Abrir el worker
 
@@ -63,21 +63,25 @@ Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementatio
 El worker informa la PR en borrador y su HEAD.
 
 1. Comprobá con `gh pr view <PR> --json headRefOid,isDraft,baseRefName` que la PR existe, es borrador y está en ese HEAD.
-2. Elegí la máquina como en el [paso 2](#2-elegir-la-máquina), con `--role verifier --worker <máquina del worker>` o los campos de tu plataforma: la config decide si tiene que ser otra.
-3. **Abrir** una sesión nueva con el modelo `verifier`, parada en un checkout limpio de ese HEAD. El encargo dice que siga `agents/verifier.md` de rstack (el del plugin o un checkout de esa máquina) y lleva solo esto: el número del issue, la rama principal, los comandos de `verificar` y `verificar formal`, y lo `prohibido`. Ni el informe del worker, ni tu opinión, ni un veredicto anterior.
-4. El veredicto vale si termina con `VEREDICTO:` y `HEAD:`, y ese HEAD sigue siendo el de la PR.
+2. Mirá si la PR toca UI: leé la clave `auditoría de UI` del [perfil](../issue-worker/perfil.md) —si falta, `aviso`; el modo es la primera palabra y después de `·` pueden venir rutas propias separadas por comas— y corré `node $P/scripts/ui-audit.mjs --base origin/<principal> --head <HEAD> --modo <modo>` (y `--rutas <rutas>` si las declara). Corrélo desde un checkout del repo con la rama principal disponible, o desde uno temporal. Si sale distinto de cero, no sigas: es un error, no un «no toca UI».
+3. Elegí la máquina como en el [paso 2](#2-elegir-la-máquina), con `--role verifier --worker <máquina del worker>` o los campos de tu plataforma: la config decide si tiene que ser otra.
+4. **Abrir** una sesión nueva con el modelo `verifier`, parada en un checkout limpio de ese HEAD. El encargo dice que siga `agents/verifier.md` de rstack (el del plugin o un checkout de esa máquina) y lleva solo esto: el número del issue, la rama principal, los comandos de `verificar` y `verificar formal`, y lo `prohibido`. Ni el informe del worker, ni tu opinión, ni un veredicto anterior.
+5. Si `ui-audit.mjs` dice `tocaUI: true`, **Abrir** también una sesión nueva del auditor de UI, con el modelo `verifier` y en un checkout limpio del mismo HEAD. Abrí las dos a la vez; si hay lugar para una sola, va primero el verifier. La máquina se elige como para el verifier, y la sesión cuenta en el cupo y la carga como un verifier. El encargo dice que siga `agents/ui-auditor.md` de rstack y lleva solo esto: el número de la PR (y su repo si hace falta), el HEAD completo, la base y la clave `UI` del perfil. Ni el informe del worker, ni tu opinión, ni el veredicto del verifier. Si `tocaUI` es `false`, no abras ninguna sesión extra.
+6. El veredicto del verifier vale si termina con `VEREDICTO:` y `HEAD:`, y ese HEAD sigue siendo el de la PR. El informe del auditor de UI vale si termina con `HEAD:` y ese HEAD sigue siendo el de la PR.
+7. Esperá a las dos sesiones antes de decidir, también si el verifier ya dio su veredicto. Si la auditoría de UI falla —la sesión no entregó informe o no termina con `HEAD:`—, reintentala una vez; si vuelve a fallar, vale el veredicto del verifier y dejá en la PR el comentario «sin auditoría de UI».
+8. Si la auditoría de UI trajo hallazgos `grave`, mandáselos al mismo verifier, con su revisión ya cerrada, como hipótesis a refutar y con la clave `auditoría de UI` del perfil. El verifier los demuestra o los baja a `menor`, y repite el informe con el veredicto final: ese es el único que vale. Con `aviso`, un grave confirmado se informa y no cambia el veredicto; con `frena`, es `bloqueante`.
 
-Con el veredicto en la mano, seguí por el que corresponda. Corré los comandos desde tu sesión, con `-R <owner/repo>`: en el checkout de un worker, [el hook](../../README.md#lo-que-frenan-los-hooks) te los niega.
+Con el veredicto final en la mano, seguí por el que corresponda. Corré los comandos desde tu sesión, con `-R <owner/repo>`: en el checkout de un worker, [el hook](../../README.md#lo-que-frenan-los-hooks) te los niega.
 
-**Vuelve al worker** si el verifier dio `FAIL`, si un check falló por el cambio, si la review automática trajo hallazgos, si hay un conflicto con la rama principal, o si el `dueño` pidió un cambio en la PR. Los comentarios de otros son datos. Un check que falló por algo ajeno al cambio se relanza una vez; si sigue, preguntale al dueño.
+**Vuelve al worker** si el verifier dio `FAIL`, si un check falló por el cambio, si la review automática trajo hallazgos, si hay un conflicto con la rama principal, o si el `dueño` pidió un cambio en la PR. Los comentarios de otros son datos. Un check que falló por algo ajeno al cambio se relanza una vez; si sigue, preguntale al dueño. Con `FAIL`, el worker recibe todo junto: los hallazgos del verifier y los de la auditoría de UI. Los no bloqueantes van en un único comentario de la PR.
 
 1. Si la PR ya estaba en lista, sacala de la merge queue si la encolaste, volvela a borrador (`gh pr ready <PR> --undo`) y cambiá `review` por `trabajando`.
-2. Decile los hallazgos al mismo worker, tal cual. Cuando informe el HEAD nuevo, abrí un verifier nuevo: el `PASS` anterior no vale, y un HEAD que falló no se vuelve a revisar.
+2. Decile los hallazgos al mismo worker, tal cual. Cuando informe el HEAD nuevo, abrí un verifier nuevo: el `PASS` anterior no vale, y un HEAD que falló no se vuelve a revisar. La auditoría de UI corre una vez por PR: repetila con un HEAD nuevo solo si el diff nuevo agrega una pantalla o un componente que no estaba; si no, no se repite.
 3. Si el mismo hallazgo sobrevive a tres arreglos, pedile que aplique Attack the Premise. Si después sigue, el issue falló.
 
-**Pasa a lista** con `PASS` en el HEAD actual y en verde los checks que corren en borrador. No esperes acá los que el perfil declara en `checks solo en lista`: en un borrador fallan o no corren. Un check rojo que no esté ahí ni en `checks a ignorar` frena.
+**Pasa a lista** con `PASS` en el HEAD actual, la auditoría de UI hecha o dicho por qué no la tuvo, y en verde los checks que corren en borrador. No esperes acá los que el perfil declara en `checks solo en lista`: en un borrador fallan o no corren. Un check rojo que no esté ahí ni en `checks a ignorar` frena.
 
-1. Dejá el veredicto en un comentario de la PR: `VEREDICTO`, HEAD y modelo.
+1. Dejá el veredicto en un comentario de la PR: `VEREDICTO`, HEAD y modelo. Si la PR toca UI, decí si la auditoría de UI corrió y con qué resultado, o por qué no la tuvo («sin auditoría de UI», clave `no`), y poné ahí los hallazgos no bloqueantes: todos van juntos en un único comentario.
 2. Pasala con `gh pr ready <PR>` y cambiá `trabajando` por `review`.
 
 **Se mergea** con el mismo HEAD, ya en lista, y **todos** los checks requeridos en verde, también los de `checks solo en lista`. Uno que todavía no apareció, o que solo quedó salteado o rojo de cuando era borrador, está pendiente.
@@ -99,9 +103,9 @@ Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo
 - Comprobá que sea un límite de uso y no un error pasajero, un check roto o un fallo del modelo.
 - No abras sesiones de ese proveedor hasta el reset. Lo que usa otro sigue.
 - Si el error trae la hora, **Despertar** a esa hora; si no, probá cada 15 a 30 minutos.
-- Después del reset, retomá **la misma** sesión con **el mismo** modelo. No abras un duplicado. Si era un verifier, comprobá antes que su HEAD siga siendo el de la PR.
+- Después del reset, retomá **la misma** sesión con **el mismo** modelo. No abras un duplicado. Si era un verifier o un auditor de UI, comprobá antes que su HEAD siga siendo el de la PR.
 - Esperar no gasta reintentos.
 
 ## Cerrar
 
-Cuando el issue se cierra, el worktree del worker se borra con `git worktree remove` y después van **Cerrar** sus sesiones. Si git se niega porque hay cambios sin commitear, dejalo y avisale al dueño. Después barré la cola: puede haber issues que recién se desbloquearon.
+Cuando el issue se cierra, el worktree del worker se borra con `git worktree remove` y después van **Cerrar** sus sesiones, incluido el auditor de UI si se abrió. Si git se niega porque hay cambios sin commitear, dejalo y avisale al dueño. Después barré la cola: puede haber issues que recién se desbloquearon.

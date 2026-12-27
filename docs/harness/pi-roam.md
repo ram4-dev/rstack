@@ -19,9 +19,9 @@ Describe lo que hay hoy, con los plugins Collies (`ram4.captains`), `ram4.automa
 
 | Campo de `start` | Qué lleva |
 |---|---|
-| `role` | `worker`, `verifier`, `validation` o `architect`. El Architect no ocupa lugar. |
+| `role` | `worker`, `verifier`, `validation` o `architect`. El auditor de UI abre con `role: "verifier"`, el mismo modelo que el verifier. El Architect no ocupa lugar. |
 | `repo`, `complexity` | `owner/nombre` y `low`, `medium` o `high`: con eso se aplica `repos` de la config. |
-| `workerMachine` | Para un verifier, la máquina donde corrió su worker: `placed` la dijo al abrirlo. Anotala. |
+| `workerMachine` | Para un verifier o un auditor de UI, la máquina donde corrió su worker: `placed` la dijo al abrirlo. Anotala. |
 | `issue` | Un número de tu registro o `"owner/repo#n"`. En GitHub, `start` no cambia nada: los labels los ponés vos. |
 | `machine` | Solo si tiene que ser esa. Las reglas valen igual. |
 | `folder` | Una carpeta que ya existe en la máquina. Sin ella, arranca en una nueva y vacía. |
@@ -29,6 +29,7 @@ Describe lo que hay hoy, con los plugins Collies (`ram4.captains`), `ram4.automa
 - **La máquina.** Sin `machine`, el balanceador elige según `~/.config/rstack/dispatch.json` del equipo donde corre Pi, la carga y el cupo. No hace falta `machine-load.mjs`. El nombre de cada máquina en la config tiene que coincidir con el de una sola máquina de Pi.
 - **La respuesta.** `session` y `placed`: qué máquina, por qué, y cuáles descartó.
 - **Sin lugar.** `start` falla con el motivo y no abre nada. No hay cola: el issue vuelve a listo y probás en el próximo despertar.
+- **Auditoría de UI.** Abrí el verifier y el auditor de UI a la vez. Si hay lugar para una sola sesión, abrí primero el verifier; el auditor se abre cuando haya lugar, con el mismo HEAD.
 - **El encargo** dice qué clonar, en qué rama o HEAD pararse y qué archivos de rstack leer, porque la carpeta empieza vacía. Si el repo tiene `.rstack/machine-setup.sh`, pedile que lo corra antes si en esa máquina todavía no corrió.
 - **El modelo** de `config/models.json` va con el proveedor que lo ofrezca en este Pi. Si no lo tiene ninguno, el issue espera y se lo decís al dueño.
 

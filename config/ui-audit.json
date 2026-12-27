@@ -1,0 +1,26 @@
+{
+  "sources": [
+    {
+      "repo": "jakubkrehel/skills",
+      "commit": "0c1a63218beb7600046ab5e8b5bd6b6518468a36",
+      "paths": [
+        "skills/interface-review",
+        "skills/better-interface",
+        "skills/better-accessibility",
+        "skills/better-layout",
+        "skills/better-writing",
+        "skills/better-typography",
+        "skills/better-colors",
+        "skills/better-ui",
+        "skills/better-motion"
+      ]
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "paths": [
+        "skills/web-design-guidelines"
+      ]
+    }
+  ]
+}

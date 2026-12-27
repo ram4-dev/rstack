@@ -1,6 +1,6 @@
 # rstack
 
-Un flujo propio para llevar issues de GitHub desde la idea hasta el merge con agentes, en un solo plugin de Claude Code. Un Captain parte y despacha el trabajo, un worker resuelve cada issue, un verifier independiente intenta romperlo y el Captain lleva la PR hasta el merge.
+Un flujo propio para llevar issues de GitHub desde la idea hasta el merge con agentes, en un solo plugin de Claude Code. Un Captain parte y despacha el trabajo, un worker resuelve cada issue, un verifier independiente intenta romperlo y, si la PR toca UI, un auditor de UI revisa la interfaz en paralelo; el Captain lleva la PR hasta el merge.
 
 Para escribir el código, el worker usa `poteto-mode` y los playbooks de [pstack](https://github.com/cursor/plugins/tree/main/pstack), de poteto, que vienen incluidos. Lo demás es de rstack: los roles, el despacho, el diseño AEL firmado, la verificación formal antes del TDD, el review adversarial obligatorio y cómo se acepta la PR.
 
@@ -13,13 +13,13 @@ claude plugin install rstack@rstack
 
 ## El flujo, de un vistazo
 
-<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: el Captain planifica y despacha; el worker prepara, diseña (escribe .ael/, el Architect lo audita y el Captain firma), resuelve con pstack y abre la PR en borrador; el Captain lanza el verifier, pasa la PR a lista y mergea según el perfil"></a>
+<a href="docs/flujo.svg"><img src="docs/flujo.svg" width="100%" alt="Flujo de rstack: el Captain planifica y despacha; el worker prepara, diseña (escribe .ael/, el Architect lo audita y el Captain firma), resuelve con pstack y abre la PR en borrador; el Captain lanza el verifier y, si la PR toca UI, la auditoría de UI en paralelo; pasa la PR a lista y mergea según el perfil"></a>
 
 1. **Planificar:** el Captain parte el problema en issues con criterios de aceptación, complejidad y bloqueos.
 2. **Despachar:** toma los issues listos, elige la máquina y abre un worker para cada uno.
 3. **Preparar y diseñar:** el worker lee el perfil del repo. Si el Captain pidió diseño, escribe el cambio de `.ael/`, el Architect lo audita y el Captain lo firma.
 4. **Resolver:** el worker implementa con pstack, abre la PR en borrador e informa el HEAD.
-5. **Review:** un verifier en otra sesión devuelve `PASS` o `FAIL` sobre ese HEAD. Con `FAIL`, vuelve al worker.
+5. **Review:** un verifier en otra sesión devuelve `PASS` o `FAIL` sobre ese HEAD. Si la PR toca UI, lo decide `scripts/ui-audit.mjs`, un auditor de UI revisa la interfaz en otra sesión y en paralelo sobre el mismo HEAD. El Captain espera a los dos; si hay graves de UI, el mismo verifier, con su revisión cerrada, los confirma o los baja antes del veredicto final. Con `FAIL`, vuelve al worker.
 6. **Aceptar:** el Captain pasa la PR a lista y la mergea según el perfil. Si el perfil no define `merge`, la mergea el dueño.
 
 A quién le toca cada paso está en el [reparto de roles](skills/issue-worker/roles.md). Abrí [el diagrama](docs/flujo.svg) para leerlo en grande.
@@ -32,13 +32,14 @@ A quién le toca cada paso está en el [reparto de roles](skills/issue-worker/ro
 | Quién verifica, quién mergea y a quién se le pregunta | [`roles.md`](skills/issue-worker/roles.md) |
 | Resolver un issue y entregar la PR en borrador | [`issue-worker`](skills/issue-worker/SKILL.md) |
 | El rol de Captain, de punta a punta | [`captain`](skills/captain/SKILL.md) · [plantillas](skills/captain/plantillas/) |
-| Despachar issues: máquina, modelo, worker, verifier y fallos | [`issue-dispatch`](skills/issue-dispatch/SKILL.md) |
+| Despachar issues: máquina, modelo, worker, verifier, auditoría de UI y fallos | [`issue-dispatch`](skills/issue-dispatch/SKILL.md) |
 | Ser Captain en tu plataforma | [Capy](docs/harness/capy.md) · [Pi Roam](docs/harness/pi-roam.md) |
 | Dimensionar y partir en issues | [`plan-issues`](skills/plan-issues/SKILL.md) |
-| Las claves por repo (labels, `verificar`, `verificar formal`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
+| Las claves por repo (labels, `verificar`, `verificar formal`, `UI`, `auditoría de UI`, `merge`) | [`perfil.md`](skills/issue-worker/perfil.md) |
 | El review adversarial y su veredicto | [`agents/verifier.md`](agents/verifier.md) |
+| La auditoría de UI, sus fuentes fijadas y sus hallazgos | [`agents/ui-auditor.md`](agents/ui-auditor.md) · [`config/ui-audit.json`](config/ui-audit.json) |
 | En qué máquinas corre cada rol | [Dónde corre cada rol](#dónde-corre-cada-rol) · [`dispatch.example.json`](config/dispatch.example.json) |
-| Los modelos del worker, el verifier y el Architect | [`config/models.json`](config/models.json) · [Modelos](#modelos) |
+| Los modelos del worker, el verifier, el auditor de UI y el Architect | [`config/models.json`](config/models.json) · [Modelos](#modelos) |
 | Grabar la demo de un producto | [`product-demo`](skills/product-demo/SKILL.md) |
 | Cuándo un issue pasa por diseño AEL, y quién escribe, audita y firma | [`diseno.md`](skills/issue-worker/diseno.md) |
 | Discusión de diseño por proyecto e issue | [Skill de Agent Notifications](skills/agent-notifications/SKILL.md) · [Repositorio](https://github.com/ram4-dev/agent-notifications) |
@@ -62,6 +63,8 @@ rstack funciona siempre con un Captain. Quién decide, verifica, mergea y contes
 
 **Verifier**: una sesión nueva por cada HEAD. [`rstack:verifier`](agents/verifier.md) intenta romper el cambio y devuelve `PASS` o `FAIL`.
 
+**Auditor de UI**: una sesión nueva por PR que toca UI, en paralelo con el verifier y sobre el mismo HEAD. [`rstack:ui-auditor`](agents/ui-auditor.md) sigue `interface-review` y `web-design-guidelines`, fijadas en [`config/ui-audit.json`](config/ui-audit.json), entrega hasta 15 hallazgos y termina con el HEAD. No edita, no comenta la PR y no bloquea: sus graves pasan por el verifier.
+
 **Architect**: uno por proyecto, persistente, en la tripulación del Captain. No es otro Captain: no despacha ni planifica. [`rstack:architect`](agents/architect.md) audita cada propuesta de diseño AEL en el chat del issue y responde PASS o CAMBIOS. No escribe spec ni código y no firma; por eso corre en una máquina de workers, lejos de las claves.
 
 ## Dónde corre cada rol
@@ -71,12 +74,12 @@ rstack no conoce tus máquinas: las declarás vos, fuera del repo, en `~/.config
 | Clave | Qué define | Por defecto |
 |---|---|---|
 | `machines.<nombre>.roles` | Los roles que puede tomar, uno o varios (abajo) | obligatorio |
-| `machines.<nombre>.maxSessions` | Cuántas sesiones a la vez, sumando workers y verifiers | sin límite |
-| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker o un verifier | RAM: `1` hasta 8 GB y `1.5` desde ahí. Disco: `3`. Con `0`, sin mínimo |
+| `machines.<nombre>.maxSessions` | Cuántas sesiones a la vez, sumando workers, verifiers y auditores de UI | sin límite |
+| `minFree.ramGb`, `minFree.diskGb` | RAM y disco libres que tiene que tener una máquina para recibir un worker, un verifier o un auditor de UI | RAM: `1` hasta 8 GB y `1.5` desde ahí. Disco: `3`. Con `0`, sin mínimo |
 | `max.swapPercent`, `max.cpuWaitPercent` | Swap usado y tiempo esperando CPU en el último minuto, en %, para que siga recibiendo. El swap cuenta solo si además queda poca RAM. Los mira el balanceador de Pi Roam | `50` y `60` |
 | `machines.<nombre>.minFree`, `machines.<nombre>.max` | Lo mismo, para esa máquina sola | los generales |
 | `queue.hours`, `queue.pauseSeconds` | Cuánto espera en la cola una sesión sin lugar y cuánto pasa entre una que se abre y la siguiente. Solo en Pi Roam | `24` y `60` |
-| `verifier.separateMachine` | Si el verifier va en otra máquina que el worker | `false` |
+| `verifier.separateMachine` | Si el verifier y el auditor de UI van en otra máquina que el worker | `false` |
 | `repos.<owner/nombre>` | Las únicas máquinas `worker`, `verifier` y `validation` que usa ese repo, cada una con la complejidad máxima que toma: `low`, `medium` o `high` | las de `*/*` o, si no está, todas, hasta `high` |
 | `repos.*/*` | Lo mismo para todo lo demás: los repos sin línea propia y el trabajo que no nombra ninguno. Una máquina que queda afuera de `*/*` es solo para los repos que la nombran | sin límite |
 
@@ -84,8 +87,8 @@ Los roles:
 
 - `captain`: donde viven los Captains y su clave de diseño.
 - `worker`: las sesiones que toman un issue.
-- `verifier`: las sesiones que hacen el review adversarial, siempre aparte de la del worker.
-- `validation`: una máquina con algo que las demás no tienen, como una pantalla, para probar de verdad. Si es su único rol, ahí no caen ni workers ni verifiers.
+- `verifier`: las sesiones que hacen el review adversarial, siempre aparte de la del worker. El auditor de UI usa este rol para elegir máquina y cuenta igual en el cupo.
+- `validation`: una máquina con algo que las demás no tienen, como una pantalla, para probar de verdad. Si es su único rol, ahí no caen ni workers, ni verifiers, ni auditores de UI.
 
 ```sh
 node scripts/dispatch-config.mjs --check                                                  # valida y avisa
@@ -100,7 +103,7 @@ La regla que no cambia con la config: la clave privada de diseño vive en la má
 
 ## Modelos
 
-[`config/models.json`](config/models.json) es la única fuente: `implementation` para el worker y sus delegados, `verifier` y `architect`. `reasoning_mode: null` quiere decir que no se pasa esfuerzo. La complejidad de un issue decide en qué máquina corre, no con qué modelo, y cuando un proveedor llega a su límite [se espera el reset](skills/issue-dispatch/SKILL.md#límites-de-uso).
+[`config/models.json`](config/models.json) es la única fuente: `implementation` para el worker y sus delegados, `verifier` (para el verifier y el auditor de UI) y `architect`. `reasoning_mode: null` quiere decir que no se pasa esfuerzo. La complejidad de un issue decide en qué máquina corre, no con qué modelo, y cuando un proveedor llega a su límite [se espera el reset](skills/issue-dispatch/SKILL.md#límites-de-uso).
 
 Los IDs son los que usa este repo. Si tu plataforma los nombra distinto o usás otros, cambialos en tu fork: todavía no hay una config por usuario, como la de las máquinas. El hook de Claude Code pide que el verifier sea Opus.
 
@@ -138,6 +141,8 @@ Instala o actualiza `~/.aiglobal/mcp` y `~/.local/bin/an`, crea o rota la clave 
 ## El review adversarial es obligatorio
 
 Ninguna PR de un issue pasa a lista ni se mergea sin el `PASS` de un verifier independiente sobre su HEAD actual. Lo lanza el Captain, en una sesión con contexto limpio; quién hace cada paso está en [`roles.md`](skills/issue-worker/roles.md) y cómo, en [`issue-dispatch`](skills/issue-dispatch/SKILL.md#5-verificar).
+
+Si la PR toca UI web, lo decide [`scripts/ui-audit.mjs`](scripts/ui-audit.mjs) y corre una auditoría de UI en otra sesión, en paralelo y sobre el mismo HEAD. Sus graves pasan por el mismo verifier después de que cerró su revisión. Con `auditoría de UI: aviso` (el valor por defecto, y lo que vale si falta la clave), un grave confirmado se informa y no frena; con `frena`, es bloqueante. Si la auditoría falla, se reintenta una vez; si vuelve a fallar, vale el veredicto del verifier y la PR dice «sin auditoría de UI». La PR no pasa a lista sin la auditoría o sin decir por qué no la tuvo.
 
 El CI se mira dos veces: para pasar a lista alcanzan los checks que corren en borrador, y para mergear hacen falta todos los requeridos. Los que no pueden dar verde en un borrador se declaran en `checks solo en lista` del [perfil](skills/issue-worker/perfil.md).
 

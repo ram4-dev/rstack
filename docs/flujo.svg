@@ -1,4 +1,4 @@
-<svg width="1500" height="1495" viewBox="0 0 1500 1495" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo de trabajo de rstack">
+<svg width="1500" height="1595" viewBox="0 0 1500 1595" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo de trabajo de rstack">
 <style>
 :root{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;--bg:#fbfaf7;--fg:#1f2328;--muted:#656d76;--band:rgba(127,127,127,.09);--line:#6e7781}
 @media (prefers-color-scheme:dark){:root{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--line:#8d96a0}}
@@ -25,16 +25,16 @@
 <text x="28" y="382" font-size="12" class="muted">vez que despierta</text>
 <text x="48" y="328" font-size="14" font-weight="700" class="t">Despachar</text>
 <rect x="10" y="465" width="1195" height="265" rx="14" class="band"/>
-<rect x="10" y="980" width="1195" height="215" rx="14" class="band"/>
+<rect x="10" y="980" width="1195" height="315" rx="14" class="band"/>
 <text x="28" y="1008" font-size="13" font-weight="700" class="t">5</text>
-<text x="28" y="1030" font-size="12" class="muted">adversarial,</text>
-<text x="28" y="1046" font-size="12" class="muted">obligatorio</text>
+<text x="28" y="1030" font-size="12" class="muted">adversarial y</text>
+<text x="28" y="1046" font-size="12" class="muted">auditoría de UI</text>
 <text x="48" y="1008" font-size="14" font-weight="700" class="t">Review</text>
-<rect x="10" y="1210" width="1195" height="230" rx="14" class="band"/>
-<text x="28" y="1238" font-size="13" font-weight="700" class="t">6</text>
-<text x="28" y="1260" font-size="12" class="muted">lista, review</text>
-<text x="28" y="1276" font-size="12" class="muted">y merge</text>
-<text x="48" y="1238" font-size="14" font-weight="700" class="t">Aceptar</text>
+<rect x="10" y="1310" width="1195" height="230" rx="14" class="band"/>
+<text x="28" y="1338" font-size="13" font-weight="700" class="t">6</text>
+<text x="28" y="1360" font-size="12" class="muted">lista, review</text>
+<text x="28" y="1376" font-size="12" class="muted">y merge</text>
+<text x="48" y="1338" font-size="14" font-weight="700" class="t">Aceptar</text>
 <rect x="190" y="140" width="115" height="56" rx="10" class="b own"/>
 <text x="247.5" y="164.1" text-anchor="middle" font-size="13" font-weight="700" class="t">Problema</text>
 <text x="247.5" y="181.1" text-anchor="middle" font-size="13" font-weight="400" class="t">o feature</text>
@@ -184,6 +184,18 @@
 <text x="215" y="1061" text-anchor="middle" font-size="13" font-weight="700" class="t">PR en borrador</text>
 <text x="215" y="1078" text-anchor="middle" font-size="13" font-weight="400" class="t">el worker informa</text>
 <text x="215" y="1095" text-anchor="middle" font-size="13" font-weight="400" class="t">el HEAD y termina</text>
+<rect x="330" y="1150" width="240" height="95" rx="10" class="b rs"/>
+<text x="450.0" y="1177" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:ui-auditor · Opus</text>
+<text x="450.0" y="1194" text-anchor="middle" font-size="13" font-weight="400" class="t">solo si la PR toca UI</text>
+<text x="450.0" y="1211" text-anchor="middle" font-size="13" font-weight="400" class="t">en paralelo, mismo HEAD</text>
+<text x="450.0" y="1228" text-anchor="middle" font-size="13" font-weight="400" class="t">hasta 15 hallazgos + HEAD</text>
+<rect x="600" y="1150" width="590" height="95" rx="10" class="b note"/>
+<text x="895.0" y="1177" text-anchor="middle" font-size="13" font-weight="700" class="t">El Captain espera al verifier y al auditor</text>
+<text x="895.0" y="1194" text-anchor="middle" font-size="13" font-weight="400" class="t">Si hay graves, se los manda al mismo verifier, ya cerrado,</text>
+<text x="895.0" y="1211" text-anchor="middle" font-size="13" font-weight="400" class="t">como hipótesis: los confirma o los baja a menor.</text>
+<text x="895.0" y="1228" text-anchor="middle" font-size="13" font-weight="400" class="t">Con aviso informa y no frena; con frena es bloqueante.</text>
+<polyline points="215,1121 215,1197 330,1197" class="a dash" marker-end="url(#m)"/>
+<text x="270" y="1189" text-anchor="middle" font-size="12" class="lbl">si toca UI</text>
 <polyline points="290,1073 330,1073" class="a" marker-end="url(#m)"/>
 <rect x="330" y="1025" width="240" height="96" rx="10" class="b rs"/>
 <text x="450.0" y="1052" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:verifier · Opus</text>
@@ -208,41 +220,41 @@
 <polyline points="840,1073 865,1073" class="a" marker-end="url(#m)"/>
 <polyline points="975,1061 1000,1047" class="a" marker-end="url(#m)"/>
 <text x="988" y="1041" text-anchor="middle" font-size="12" class="lbl">no</text>
-<rect x="190" y="1260" width="185" height="80" rx="10" class="b own"/>
-<text x="282.5" y="1287.5" text-anchor="middle" font-size="13" font-weight="700" class="t">Captain</text>
-<text x="282.5" y="1304.5" text-anchor="middle" font-size="13" font-weight="400" class="t">pasa la PR a lista</text>
-<text x="282.5" y="1321.5" text-anchor="middle" font-size="13" font-weight="400" class="t">gh pr ready</text>
-<rect x="395" y="1260" width="150" height="80" rx="10" class="b gh"/>
-<text x="470.0" y="1296" text-anchor="middle" font-size="13" font-weight="700" class="t">agent:review</text>
-<text x="470.0" y="1313" text-anchor="middle" font-size="13" font-weight="400" class="t">en el issue</text>
-<rect x="565" y="1250" width="215" height="100" rx="10" class="b note"/>
-<text x="672.5" y="1279" text-anchor="middle" font-size="13" font-weight="700" class="t">¿Check rojo o cambio?</text>
-<text x="672.5" y="1296" text-anchor="middle" font-size="13" font-weight="400" class="t">vuelve a borrador</text>
-<text x="672.5" y="1313" text-anchor="middle" font-size="13" font-weight="400" class="t">y al worker: HEAD nuevo,</text>
-<text x="672.5" y="1330" text-anchor="middle" font-size="13" font-weight="400" class="t">verifier nuevo</text>
-<rect x="800" y="1250" width="190" height="100" rx="10" class="b own"/>
-<text x="895.0" y="1279" text-anchor="middle" font-size="13" font-weight="700" class="t">Merge según el perfil</text>
-<text x="895.0" y="1296" text-anchor="middle" font-size="13" font-weight="400" class="t">con todos los checks;</text>
-<text x="895.0" y="1313" text-anchor="middle" font-size="13" font-weight="400" class="t">lo hace el Captain; sin</text>
-<text x="895.0" y="1330" text-anchor="middle" font-size="13" font-weight="400" class="t">política, el dueño</text>
-<rect x="1010" y="1250" width="180" height="100" rx="10" class="b gh"/>
-<text x="1100.0" y="1287.5" text-anchor="middle" font-size="13" font-weight="700" class="t">Closes #N cierra el issue</text>
-<text x="1100.0" y="1304.5" text-anchor="middle" font-size="13" font-weight="400" class="t">el Captain cierra la</text>
-<text x="1100.0" y="1321.5" text-anchor="middle" font-size="13" font-weight="400" class="t">sesión y el worktree</text>
-<polyline points="920.0,1118 920.0,1200 282.5,1200 282.5,1260" class="a" marker-end="url(#m)"/>
-<text x="930.0" y="1145" text-anchor="start" font-size="12" class="lbl">sí</text>
-<polyline points="375,1300 395,1300" class="a" marker-end="url(#m)"/>
-<polyline points="545,1300 565,1300" class="a" marker-end="url(#m)"/>
-<polyline points="780,1300 800,1300" class="a" marker-end="url(#m)"/>
-<polyline points="990,1300 1010,1300" class="a" marker-end="url(#m)"/>
-<polyline points="1100.0,1350 1100.0,1425 1198,1425 1198,376 1190,376" class="a dash" marker-end="url(#m)"/>
-<text x="1080" y="1419" text-anchor="end" font-size="12" class="lbl">desbloquea a los que esperaban</text>
-<rect x="236.5" y="1235" width="92" height="20" rx="10" class="lock"/>
-<text x="282.5" y="1249" text-anchor="middle" font-size="11" font-weight="700" class="lockt">requiere PASS</text>
-<rect x="424.0" y="1235" width="92" height="20" rx="10" class="lock"/>
-<text x="470.0" y="1249" text-anchor="middle" font-size="11" font-weight="700" class="lockt">requiere PASS</text>
-<rect x="849.0" y="1225" width="92" height="20" rx="10" class="lock"/>
-<text x="895.0" y="1239" text-anchor="middle" font-size="11" font-weight="700" class="lockt">requiere PASS</text>
+<rect x="190" y="1360" width="185" height="80" rx="10" class="b own"/>
+<text x="282.5" y="1387.5" text-anchor="middle" font-size="13" font-weight="700" class="t">Captain</text>
+<text x="282.5" y="1404.5" text-anchor="middle" font-size="13" font-weight="400" class="t">pasa la PR a lista</text>
+<text x="282.5" y="1421.5" text-anchor="middle" font-size="13" font-weight="400" class="t">gh pr ready</text>
+<rect x="395" y="1360" width="150" height="80" rx="10" class="b gh"/>
+<text x="470.0" y="1396" text-anchor="middle" font-size="13" font-weight="700" class="t">agent:review</text>
+<text x="470.0" y="1413" text-anchor="middle" font-size="13" font-weight="400" class="t">en el issue</text>
+<rect x="565" y="1350" width="215" height="100" rx="10" class="b note"/>
+<text x="672.5" y="1379" text-anchor="middle" font-size="13" font-weight="700" class="t">¿Check rojo o cambio?</text>
+<text x="672.5" y="1396" text-anchor="middle" font-size="13" font-weight="400" class="t">vuelve a borrador</text>
+<text x="672.5" y="1413" text-anchor="middle" font-size="13" font-weight="400" class="t">y al worker: HEAD nuevo,</text>
+<text x="672.5" y="1430" text-anchor="middle" font-size="13" font-weight="400" class="t">verifier nuevo</text>
+<rect x="800" y="1350" width="190" height="100" rx="10" class="b own"/>
+<text x="895.0" y="1379" text-anchor="middle" font-size="13" font-weight="700" class="t">Merge según el perfil</text>
+<text x="895.0" y="1396" text-anchor="middle" font-size="13" font-weight="400" class="t">con todos los checks;</text>
+<text x="895.0" y="1413" text-anchor="middle" font-size="13" font-weight="400" class="t">lo hace el Captain; sin</text>
+<text x="895.0" y="1430" text-anchor="middle" font-size="13" font-weight="400" class="t">política, el dueño</text>
+<rect x="1010" y="1350" width="180" height="100" rx="10" class="b gh"/>
+<text x="1100.0" y="1387.5" text-anchor="middle" font-size="13" font-weight="700" class="t">Closes #N cierra el issue</text>
+<text x="1100.0" y="1404.5" text-anchor="middle" font-size="13" font-weight="400" class="t">el Captain cierra la</text>
+<text x="1100.0" y="1421.5" text-anchor="middle" font-size="13" font-weight="400" class="t">sesión y el worktree</text>
+<polyline points="920.0,1118 920.0,1302 282.5,1302 282.5,1360" class="a" marker-end="url(#m)"/>
+<text x="930.0" y="1135" text-anchor="start" font-size="12" class="lbl">sí</text>
+<polyline points="375,1400 395,1400" class="a" marker-end="url(#m)"/>
+<polyline points="545,1400 565,1400" class="a" marker-end="url(#m)"/>
+<polyline points="780,1400 800,1400" class="a" marker-end="url(#m)"/>
+<polyline points="990,1400 1010,1400" class="a" marker-end="url(#m)"/>
+<polyline points="1100.0,1450 1100.0,1525 1198,1525 1198,376 1190,376" class="a dash" marker-end="url(#m)"/>
+<text x="1080" y="1519" text-anchor="end" font-size="12" class="lbl">desbloquea a los que esperaban</text>
+<rect x="236.5" y="1335" width="92" height="20" rx="10" class="lock"/>
+<text x="282.5" y="1349" text-anchor="middle" font-size="11" font-weight="700" class="lockt">requiere PASS</text>
+<rect x="424.0" y="1335" width="92" height="20" rx="10" class="lock"/>
+<text x="470.0" y="1349" text-anchor="middle" font-size="11" font-weight="700" class="lockt">requiere PASS</text>
+<rect x="849.0" y="1325" width="92" height="20" rx="10" class="lock"/>
+<text x="895.0" y="1339" text-anchor="middle" font-size="11" font-weight="700" class="lockt">requiere PASS</text>
 <rect x="1222" y="465" width="268" height="975" rx="14" class="b hook"/>
 <text x="1238" y="495" font-size="14" font-weight="700" class="t">Hooks de rstack</text>
 <text x="1238" y="515" font-size="12" class="muted">solo en ramas agent/issue-*,</text>

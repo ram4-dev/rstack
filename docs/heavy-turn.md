@@ -15,7 +15,7 @@ heavy-turn --status                               # quién corre, desde cuándo,
 
 ## Instalarlo
 
-Una máquina con el [sync de rstack](../vps/README.md#heavy-turn) lo recibe y lo actualiza sola. En las demás donde corran workers o verifiers, a mano, con el usuario de los agentes y desde un checkout de rstack al día:
+Una máquina con el [sync de rstack](../vps/README.md#heavy-turn) lo recibe y lo actualiza sola. En las demás donde corran workers, verifiers o auditores de UI, a mano, con el usuario de los agentes y desde un checkout de rstack al día:
 
 ```sh
 mkdir -p ~/.local/bin

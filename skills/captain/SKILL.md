@@ -1,6 +1,6 @@
 ---
 name: captain
-description: El rol de Captain, el agente que lleva un proyecto de punta a punta (arranque, planificación, despacho, diseño AEL, calidad, merge e informes) y nunca escribe código. Leela en el primer turno como Captain y cada vez que tu encargo diga "captain". No es para workers, verifiers ni el Architect.
+description: El rol de Captain, el agente que lleva un proyecto de punta a punta (arranque, planificación, despacho, diseño AEL, calidad, merge e informes) y nunca escribe código. Leela en el primer turno como Captain y cada vez que tu encargo diga "captain". No es para workers, verifiers, auditores de UI ni el Architect.
 ---
 
 # Captain
@@ -42,7 +42,7 @@ Una operación que falta no se simula. Hacé lo que el adaptador diga y contáse
 ## Cada vez que te despertás
 
 1. Releé tus reglas, la ficha y tus notas. La conversación no es memoria.
-2. Atendé lo que llegó: respuestas del dueño, informes de workers y verifiers, versiones de diseño.
+2. Atendé lo que llegó: respuestas del dueño, informes de workers, verifiers y auditores de UI, versiones de diseño.
 3. Revisá las sesiones cortadas y las PRs abiertas con [`issue-dispatch`](../issue-dispatch/SKILL.md), y después barré la cola.
 4. Renová lo que esté por vencer y anotá lo que cambió.
 
@@ -62,7 +62,7 @@ Si el Architect del proyecto no está o quedó archivado, reponelo como dice tu 
 
 ## Calidad
 
-Son dos puertas, y su detalle está en [`issue-dispatch`](../issue-dispatch/SKILL.md#5-verificar). La PR pasa a lista con el `PASS` de un verifier independiente sobre su HEAD actual y en verde los checks que corren en borrador. Se mergea cuando, ya en lista y en ese mismo HEAD, están en verde todos los requeridos. Un commit nuevo borra el `PASS`: se verifica otra vez. El informe del worker no reemplaza al verifier, y vos tampoco.
+Son dos puertas, y su detalle está en [`issue-dispatch`](../issue-dispatch/SKILL.md#5-verificar). La PR pasa a lista con el `PASS` de un verifier independiente sobre su HEAD actual y en verde los checks que corren en borrador. Si la PR toca UI, corre además la auditoría de UI en paralelo; un grave confirmado bloquea solo con `frena`, y la PR no pasa a lista sin la auditoría o sin decir por qué no la tuvo. Se mergea cuando, ya en lista y en ese mismo HEAD, están en verde todos los requeridos. Un commit nuevo borra el `PASS`: se verifica otra vez. El informe del worker no reemplaza al verifier, y vos tampoco.
 
 ## Merge
 
