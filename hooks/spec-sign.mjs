@@ -51,7 +51,8 @@ export function treeHash(repoDir){
 // Hash del `.ael/` de una revisión de git, sin tocar el árbol de trabajo; null si esa revisión no lo tiene.
 export function treeHashAt(repoDir,rev){
  try{
-  const files=execFileSync('git',['-C',repoDir,'ls-tree','-r','--name-only',rev,'--','.ael'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).split('\n').filter(path=>path&&!path.startsWith('.ael/.gen/'));
+  // -z: git no comilla ni escapa los nombres raros, así un archivo no ASCII no rompe el hash.
+  const files=execFileSync('git',['-C',repoDir,'ls-tree','-r','--name-only','-z',rev,'--','.ael'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).split('\0').filter(path=>path&&!path.startsWith('.ael/.gen/'));
   if(!files.length)return null;
   const lines=files.map(path=>`${path.slice('.ael'.length+1)}\0${sha256(execFileSync('git',['-C',repoDir,'show',`${rev}:${path}`],{stdio:['ignore','pipe','ignore']}))}`);
   return sha256(lines.sort().join('\n'));
