@@ -45,7 +45,7 @@ heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un sol
 
 Vale para los mismos que [Comandos pesados](#comandos-pesados), y para las pruebas a mano.
 
-- **Toda espera tiene límite.** Un `ssh`, un navegador, un servidor de prueba o un bucle va con un tope de tiempo. En Linux, `timeout -k 10 300 …` le manda TERM y a los 10 s KILL; en macOS `timeout` no viene, y `perl -e 'alarm shift; exec @ARGV or exit 127' 300 …` lo corta con `ALRM`; toma segundos enteros, así que `0.5` no corta. Ese `perl` no cubre un comando que ignora `ALRM` ni a sus hijos: con la salida capturada, un hijo vivo la mantiene abierta. Para un comando que deja hijos, como un navegador o un servidor, guardá además su PID y terminá ese proceso. Sin eso, uno colgado frena la sesión entera y nadie se entera.
+- **Toda espera tiene límite.** Un `ssh`, un navegador, un servidor de prueba o un bucle va con un tope de tiempo. En Linux, `timeout -k 10 300 …` le manda TERM y a los 10 s KILL; en macOS `timeout` no viene, y `perl -e 'alarm shift; exec @ARGV or exit 127' 300 …` lo corta con `ALRM`. El plazo de `perl` va en segundos enteros: otro formato, como `5m` o `0.5`, no sirve. Ese `perl` no cubre un comando que ignora `ALRM` ni a sus hijos: con la salida capturada, un hijo vivo la mantiene abierta. Para un comando que deja hijos, como un navegador o un servidor, mandá su salida a un archivo y terminá esos procesos por PID. Sin eso, uno colgado frena la sesión entera y nadie se entera.
 - **Para esperar un proceso, usá su PID:** `wait` si es hijo tuyo, o un bucle con `kill -0` y plazo (`tail --pid` no está en macOS):
 
   ```sh
