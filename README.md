@@ -146,7 +146,7 @@ Si la PR toca UI web, lo decide [`scripts/ui-audit.mjs`](scripts/ui-audit.mjs) y
 
 El CI se mira dos veces: para pasar a lista alcanzan los checks que corren en borrador, y para mergear hacen falta todos los requeridos. Los que no pueden dar verde en un borrador se declaran en `checks solo en lista` del [perfil](skills/issue-worker/perfil.md).
 
-Hoy el `PASS` lo sostiene el flujo, no un candado. El veredicto ocurre en otra sesión, muchas veces en otra máquina, y ningún hook local puede comprobarlo. Exigirlo en GitHub con un check obligatorio es trabajo aparte.
+El `PASS` lo sostiene el flujo: el veredicto ocurre en otra sesión, muchas veces en otra máquina, y ningún hook local puede comprobarlo. En Pi Roam, además, GitHub lo puede exigir con un [check obligatorio](docs/harness/pi-roam.md#el-veredicto-en-github). En otras plataformas todavía no está.
 
 ### Lo que frenan los hooks
 

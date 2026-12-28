@@ -30,7 +30,7 @@ Empezá por el más viejo, mientras haya lugar en el repo y en las máquinas. Si
 
 ## 2. Elegir la máquina
 
-Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier o un auditor de UI también la máquina de su worker. Si responde que no hay lugar, vale lo mismo que no tener candidatas. En las demás, elegís vos:
+Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier o un auditor de UI también la máquina de su worker. Si la deja en cola, cuenta como abierta: el issue conserva `trabajando` y no la pidas de nuevo. Vuelve a listo solo si te avisan que ya no puede abrirse, o si la cancelás. Si la rechaza sin encolarla, vale lo mismo que no tener candidatas. En las demás, elegís vos:
 
 **Contar** es primero: cuántas sesiones de worker y de verifier hay activas en cada máquina, sumando las de todos los Captains. El auditor de UI cuenta como verifier para el cupo y la carga. Activa es la que está trabajando o esperando una respuesta; una que ya informó y terminó su turno no ocupa lugar. El Architect tampoco.
 
@@ -58,7 +58,7 @@ Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementatio
    - que siga la skill `issue-worker` de rstack y el perfil del repo;
    - si pasa por diseño: que escriba `.ael/` primero, el proyecto del chat, quién es el Architect, y que no implemente hasta tu confirmación directa con el recibo ([`diseno.md`](../issue-worker/diseno.md));
    - las reglas de la tripulación, si tu plataforma no se las da sola.
-4. Comentá en el issue que lo tomó un agente, con la rama. Si la sesión no se pudo abrir, volvé el label a listo.
+4. Comentá en el issue que lo tomó un agente, con la rama. Si la sesión no se pudo abrir, volvé el label a listo. En cola no es eso: [sigue en `trabajando`](#2-elegir-la-máquina).
 
 ## 5. Verificar
 
@@ -109,7 +109,7 @@ Un worker que informa un bloqueo no se reintenta igual: resolvé lo que falta o 
 
 ## Límites de uso
 
-Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva. Mientras quede, no frenes: el que sobra se pierde en el reset. Si no alcanza para todo, terminá lo que está en curso antes de abrir algo nuevo, y anotá en qué orden sigue el resto después del reset.
+Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva, como diga tu adaptador. Mientras quede, no frenes: el que sobra se pierde en el reset. Si no alcanza para todo, terminá lo que está en curso antes de abrir algo nuevo, y anotá en qué orden sigue el resto después del reset.
 
 Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo ni de proveedor, no gastes otro crédito y no le preguntes al dueño: solo cambia si él lo pide.
 
@@ -123,6 +123,6 @@ Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo
 
 Cuando el issue se cierra, el worktree del worker se borra con `git worktree remove` y después van **Cerrar** sus sesiones, incluido el auditor de UI si se abrió. Si git se niega porque hay cambios sin commitear, dejalo y avisale al dueño.
 
-Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo). Lo que dejó una que se cortó lo limpiás vos al cerrarla, desde una sesión en esa máquina: sus procesos, su clon y sus temporales, por su PID y su ruta exacta. Antes comprobá que no haya commits sin subir. Lo que no sepas de quién es no se borra: preguntale al dueño.
+Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo). Lo que dejó una que se cortó lo limpiás vos al cerrarla, desde una sesión en esa máquina: sus procesos, su clon y sus temporales, por su PID y su ruta exacta. Antes comprobá en cada clon y worktree que `git status --porcelain` salga vacío y que no haya commits sin subir ni nada en `git stash list`. Si hay algo, no borres y avisale al dueño. Lo que no sepas de quién es no se borra: preguntale al dueño.
 
 Después barré la cola: puede haber issues que recién se desbloquearon.
