@@ -41,15 +41,33 @@ else
   command -v rulesync >/dev/null 2>&1 && ln -sf "$HOME/.rulesync/bin/rulesync" "$HOME/.local/bin/rulesync" 2>/dev/null || true
 fi
 
+# Instalar clona el repo varias veces, así que sólo se hace si el canal avanzó o cambió el config.
+# El commit se pregunta por la API, que no cuenta como clone. Si no contesta, se instala igual.
+head=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/ram4-dev/rstack/commits/$CHANNEL" 2>/dev/null) || head=""
+[[ "$head" =~ ^[0-9a-f]{40}$ ]] || { head=""; log "no pude leer el commit de $CHANNEL; instalo igual"; }
+is_current() { [ -n "$head" ] && [ "$(cat "$1" 2>/dev/null)" = "$2" ]; }
+mark_current() { if [ -n "$head" ]; then printf '%s\n' "$2" > "$1"; fi; }
+
 before=$(find "$HOME/.agents/skills" "$HOME/.config/opencode/skills" -name SKILL.md 2>/dev/null | wc -l)
-rulesync install --update 2>&1 | tail -1 | sed 's/^/  /'
+installed="$head $(cksum < rulesync.jsonc)"
+if [ -d .rulesync ] && is_current .installed "$installed"; then
+  echo "  sin cambios en $CHANNEL (${head:0:7})"
+elif rulesync install --update 2>&1 | tail -1 | sed 's/^/  /'; then
+  mark_current .installed "$installed"
+fi
+# generate no usa la red: corre siempre, y repara lo que se haya tocado a mano en la máquina.
 rulesync generate 2>&1 | tail -1 | sed 's/^/  /'
 after=$(find "$HOME/.agents/skills" "$HOME/.config/opencode/skills" -name SKILL.md 2>/dev/null | wc -l)
 log "canal=$CHANNEL skills=$before->$after rulesync=$(rulesync --version 2>/dev/null)"
 
-if command -v claude >/dev/null 2>&1; then
-  claude plugin marketplace update rstack >/dev/null 2>&1 && log "plugin: marketplace al día"
-  claude plugin update rstack@rstack >/dev/null 2>&1 && log "plugin: rstack actualizado"
+if command -v claude >/dev/null 2>&1 && ! is_current .plugin-installed "$head"; then
+  if claude plugin marketplace update rstack >/dev/null 2>&1; then
+    log "plugin: marketplace al día"
+    if claude plugin update rstack@rstack >/dev/null 2>&1; then
+      log "plugin: rstack actualizado"
+      mark_current .plugin-installed "$head"
+    fi
+  fi
 fi
 
 # MCP de Agent Notifications: el bundle y el lanzador viajan con el canal, así entra en cada

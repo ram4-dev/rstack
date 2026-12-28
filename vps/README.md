@@ -34,7 +34,9 @@ printf '*/15 * * * * %s/.aiglobal/sync.sh >> %s/.aiglobal/sync.log 2>&1\n@reboot
 crontab /tmp/rstack-cron && crontab -l
 ```
 
-Cada 15 minutos, porque una corrida sin novedades cuesta un `curl` y un `git fetch` de un repo de 1 MB.
+Cada 15 minutos, porque una corrida sin novedades no clona nada: le pregunta a la API de GitHub en qué commit está el canal y, si es el que ya instaló, saltea `rulesync install` y la actualización del plugin. `rulesync generate` corre siempre, sin usar la red, y repara lo que se haya tocado a mano. Si la API no contesta o una instalación falla, la próxima corrida vuelve a instalar.
+
+Para forzar una instalación completa: `rm -f ~/.aiglobal/.installed ~/.aiglobal/.plugin-installed` y correr el sync.
 
 ## Cómo se publica
 
