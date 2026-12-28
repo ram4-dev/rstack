@@ -71,7 +71,7 @@ Mostrale una imagen al dueño con `show`: la copia al Pi, así que se ve aunque 
 
 - **Despertar por GitHub.** Un label nuevo no te despierta. Barré la cola cada vez que algo te active, y guardá una automatización que la barra cada tanto. Al arrancar, avisale al dueño cada cuánto mirás: si es urgente, que te escriba.
 - **Ver otras plataformas.** Las sesiones de Capy en la misma máquina no cuentan para el cupo: solo se notan en la carga. Mientras convivan, pedile al dueño un `maxSessions` más bajo.
-- **Cupo de uso.** No tenés cómo leerlo: el plugin Limits se lo muestra a las personas, no a los agentes. Antes de abrir muchas sesiones, preguntale al dueño cuánto queda y cuándo se renueva. Si es una suscripción y no contesta, seguí hasta que un error te diga que se llegó al límite. Con una clave que se paga por uso y sin un tope dicho por él, no abras sesiones nuevas hasta tener su respuesta ([regla](../../skills/issue-dispatch/SKILL.md#límites-de-uso)).
+- **Cupo de uso.** No tenés cómo leerlo: el plugin Limits se lo muestra a las personas, no a los agentes. Antes de abrir muchas sesiones, preguntale al dueño cuánto queda y cuándo se renueva. Si es una suscripción y no contesta, seguí hasta que un error te diga que se llegó al límite. Con una clave que se paga por uso, mirá la [regla de cupo](../../skills/issue-dispatch/SKILL.md#límites-de-uso).
 - **CI.** No te avisa. Antes y después de pasar la PR a lista, esperá los checks en el mismo turno con `gh pr checks <PR> --watch`. Al pasar a lista, comprobá primero que ya hayan aparecido todos los requeridos.
 
 ## Diferencias
