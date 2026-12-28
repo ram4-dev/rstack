@@ -79,7 +79,7 @@ Y terminá el turno. No lances `rstack:verifier` ni `rstack:ui-auditor`, no espe
 
 ## Retomar
 
-Seguí desde git, la PR y el rastro de `show-me-your-work`, sin rehacer lo commiteado. El Captain te retoma por:
+Seguí desde git, la PR y el rastro de `show-me-your-work`, sin rehacer lo commiteado. Es también desde donde sigue un worker de reemplazo. El Captain te retoma por:
 
 - **Un `FAIL` del verifier, un CI en rojo o un hallazgo de la review automática.** Cada hallazgo va a un delegado nuevo. Commiteá, corré `verificar`, pusheá e informá el HEAD nuevo. Si te dice que el mismo hallazgo ya sobrevivió a tres arreglos, aplicá Attack the Premise antes de tocar código.
 - **Un pedido del dueño en la PR.** Lo mismo. Si la PR no está en borrador, pedile al Captain que la vuelva antes de pushear.
