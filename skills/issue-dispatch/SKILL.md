@@ -120,7 +120,7 @@ Una sesión que se cortó o terminó sin cumplir su encargo sigue la regla de su
 - **Verifier:** si su HEAD sigue siendo el de la PR, retomalo con **Decir**, hasta tres veces. Si no termina, o el HEAD cambió, abrí uno nuevo. Si el nuevo tampoco termina, avisale al dueño. El issue sigue en `trabajando` y la PR en borrador: lo que falló es la revisión, no el trabajo.
 - **Auditor de UI:** no se retoma. Vale el reintento del [paso 7](#5-verificar), en una sesión nueva.
 
-Un worker de reemplazo se abre cuando la sesión anterior no se puede retomar: la paró el dueño y después pidió seguir, se archivó o se perdió, o el dueño decidió seguir después de un `falló`. Sigue desde la rama y la PR ya hechas, como dice [Retomar](../issue-worker/SKILL.md#retomar). Trabaja en el worktree viejo si está en su máquina; si no, recupera primero lo no commiteado en un commit o parche, o le pregunta al dueño, y crea uno nuevo. Si el viejo sigue registrado en esa máquina, `git worktree add` da «already used by worktree»: usalo o dalo de baja antes.
+Un worker de reemplazo se abre cuando la sesión anterior no se puede retomar: la paró el dueño y después pidió seguir, se archivó o se perdió, o el dueño decidió seguir después de un `falló`. Sigue desde la rama y la PR ya hechas, como dice [Retomar](../issue-worker/SKILL.md#retomar). Trabaja en el worktree viejo si está en su máquina. Si no está, crea uno nuevo; antes recupera lo que haya quedado sin commitear en un commit o parche, o le pregunta al dueño. Si el viejo sigue registrado en esa máquina, `git worktree add` da «already used by worktree»: usalo, o dalo de baja después de pasar [las comprobaciones de Cerrar](#cerrar).
 
 **Si cambia el encargo de una sesión que está trabajando,** el mensaje tiene que entrar en ese turno. Uno que espera a que termine puede tardar horas, y mientras tanto hace lo que ya no querés. Lo que no cambia su trabajo, que espere.
 
@@ -130,7 +130,7 @@ Un worker que informa un bloqueo no se reintenta igual: resolvé lo que falta o 
 
 ## Límites de uso
 
-Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva, como diga tu adaptador. En una suscripción, mientras quede no frenes: el que sobra se pierde en el reset. Con una clave que se paga por uso no hay reset, y cada sesión cuesta: respetá el tope que te dio el dueño. Si no dijo un tope, no abras sesiones nuevas hasta tener su respuesta. Si no sabés si es suscripción o clave paga, tratala como clave paga. Si no alcanza para todo, terminá lo que está en curso, incluido el verifier de una PR ya abierta, salvo que el dueño haya puesto un tope que lo impida, y anotá en qué orden sigue el resto después del reset.
+Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva, como diga tu adaptador. En una suscripción, mientras quede no frenes: el que sobra se pierde en el reset. Con una clave que se paga por uso no hay reset, y cada sesión cuesta: respetá el tope que te dio el dueño. Si no sabés si es suscripción o clave paga, tratala como clave paga. Con una clave paga y sin un tope dicho por el dueño, no se abre ninguna sesión, tampoco un verifier, hasta tener su respuesta; las que ya trabajan terminan. Con un tope, lo que está en curso va primero, incluido el verifier de una PR ya abierta, mientras entre en el tope. Anotá en qué orden sigue el resto después del reset o de la respuesta del dueño.
 
 Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo ni de proveedor, no gastes otro crédito y no le preguntes al dueño: solo cambia si él lo pide.
 
@@ -142,14 +142,14 @@ Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo
 
 ## Cerrar
 
-Cuando el issue se cierra, antes de borrar el worktree del worker, también si terminó bien, comprobá en él y en los clones que dejaron las sesiones cortadas:
+Cuando el issue se cierra, antes de borrar el worktree del worker, también si el worker terminó bien, comprobá en él y en los clones que dejaron las sesiones cortadas:
 
 - que `git status --porcelain` salga vacío y que `git status --porcelain --ignored` no muestre algo que no se pueda rehacer, como un `.env` o datos de prueba;
 - que no haya commits sin subir: `git branch -r --contains HEAD` no debe salir vacío. Si la rama remota ya no está tras un squash, la PR mergeada tiene que tener ese HEAD como `headRefOid` (`gh pr view <PR> -R <owner/repo> --json state,headRefOid` comparado con `git rev-parse HEAD`);
-- que no haya un stash de la rama del worker: `git stash list --format='%gd %gs' | grep -F " $(git branch --show-current):"` no debe mostrar nada (los stashes son de todo el repo, no solo del worktree).
+- que no haya un stash de la rama del worker, `agent/issue-<N>-<slug>`: `git stash list --format='%gd %gs' | grep -F " agent/issue-<N>-<slug>:"` no debe mostrar nada (los stashes son de todo el repo, no solo del worktree).
 
-`git worktree remove` se niega si hay cambios sin commitear, pero se lleva un `.env` ignorado sin avisar. Si algo de eso no está bien, no borres y avisale al dueño; lo que espera es el borrado. Lo que no sepas de quién es no se borra: preguntale al dueño.
+`git worktree remove` se niega si hay cambios sin commitear, pero se lleva un `.env` ignorado sin avisar. Si algo de eso no está bien, no borres y avisale al dueño. Lo que no sepas de quién es no se borra: preguntale al dueño.
 
-Si está todo bien, borrá el worktree con `git worktree remove`. En cualquier caso van **Cerrar** las sesiones, incluido el auditor de UI si se abrió, y lo que dejó una sesión que se cortó —sus procesos, su clon y sus temporales— lo limpiás vos al cerrarla, desde una sesión en esa máquina, por su PID y su ruta exacta. Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo).
+Las sesiones se cierran en cualquier caso, incluido el auditor de UI si se abrió. El worktree, y el clon y los temporales de una que se cortó, se borran solo si pasaron esas comprobaciones; si está todo bien, borrá el worktree con `git worktree remove` y el clon y los temporales por ruta exacta. Los procesos que dejó una que se cortó se terminan siempre, por su PID, desde una sesión en esa máquina. Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo).
 
 Después barré la cola: puede haber issues que recién se desbloquearon.

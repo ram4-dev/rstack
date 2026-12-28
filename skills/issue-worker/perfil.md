@@ -45,15 +45,16 @@ heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un sol
 
 Vale para los mismos que [Comandos pesados](#comandos-pesados), y para las pruebas a mano.
 
-- **Toda espera tiene límite.** Un `ssh`, un navegador, un servidor de prueba o un bucle va con un tope de tiempo. En Linux, `timeout -k 10 300 …` le manda TERM y a los 10 s KILL; en macOS `timeout` no viene, y `perl -e 'alarm shift; exec @ARGV or exit 127' 300 …` lo corta con `ALRM`. Ese `perl` no cubre un comando que ignora `ALRM` ni mata a sus hijos. Sin eso, uno colgado frena la sesión entera y nadie se entera.
+- **Toda espera tiene límite.** Un `ssh`, un navegador, un servidor de prueba o un bucle va con un tope de tiempo. En Linux, `timeout -k 10 300 …` le manda TERM y a los 10 s KILL; en macOS `timeout` no viene, y `perl -e 'alarm shift; exec @ARGV or exit 127' 300 …` lo corta con `ALRM`; toma segundos enteros, así que `0.5` no corta. Ese `perl` no cubre un comando que ignora `ALRM` ni a sus hijos: con la salida capturada, un hijo vivo la mantiene abierta. Para un comando que deja hijos, como un navegador o un servidor, guardá además su PID y terminá ese proceso. Sin eso, uno colgado frena la sesión entera y nadie se entera.
 - **Para esperar un proceso, usá su PID:** `wait` si es hijo tuyo, o un bucle con `kill -0` y plazo (`tail --pid` no está en macOS):
 
   ```sh
   fin=$(( $(date +%s) + 600 ))
   while kill -0 "$PID" 2>/dev/null && [ "$(date +%s)" -lt "$fin" ]; do sleep 1; done
+  ! kill -0 "$PID" 2>/dev/null
   ```
 
-  Un bucle con `pgrep -f <texto>` se encuentra a sí mismo y no termina.
+  La última línea falla si el plazo venció con el proceso vivo. Un bucle con `pgrep -f <texto>` se encuentra a sí mismo y no termina.
 - **Temporales en una carpeta tuya.** Poné `TMPDIR` en el disco: `/tmp` puede tener cuota o vivir en memoria, y es de todos.
 - **Tu propio navegador de pruebas.** Con Playwright, `PLAYWRIGHT_BROWSERS_PATH` en una carpeta tuya: instalar en la compartida puede borrar el que usa otra sesión.
 - **Capturas: pocas, recortadas y chicas.** Quedan en tu contexto, y muchas grandes pueden impedir que la sesión vuelva a abrir. Lo que se pueda medir con código, medilo.
