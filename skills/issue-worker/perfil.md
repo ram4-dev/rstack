@@ -41,6 +41,17 @@ heavy-turn --mem 3G sh -c 'npm run build && npm test'   # varios pasos en un sol
 - **Un 75 quiere decir que no corrió nada:** venció `--wait`, o algo que no es `heavy-turn` ocupó la memoria 30 minutos. No es una falla del cambio: volvé a pedir el turno.
 - **No lo uses** para `git`, `rg`, un lint corto, una prueba suelta ni un servidor que queda corriendo: retendría el turno.
 
+## Lo que queda corriendo
+
+Vale para los mismos que [Comandos pesados](#comandos-pesados), y para las pruebas a mano.
+
+- **Toda espera tiene límite.** Un `ssh`, un navegador, un servidor de prueba o un bucle va con `timeout` y cierre forzado (`timeout -k 10 300 …`). Sin eso, uno colgado frena la sesión entera y nadie se entera.
+- **Para esperar un proceso, usá su PID:** `wait`, o `timeout 600 tail --pid=<PID> -f /dev/null`. Un bucle con `pgrep -f <texto>` se encuentra a sí mismo y no termina.
+- **Temporales en una carpeta tuya.** Poné `TMPDIR` en el disco: `/tmp` puede tener cuota o vivir en memoria, y es de todos.
+- **Tu propio navegador de pruebas.** Con Playwright, `PLAYWRIGHT_BROWSERS_PATH` en una carpeta tuya: instalar en la compartida puede borrar el que usa otra sesión.
+- **Capturas: pocas, recortadas y chicas.** Quedan en tu contexto, y muchas grandes pueden impedir que la sesión vuelva a abrir. Lo que se pueda medir con código, medilo.
+- **Antes de informar,** terminá los procesos que abriste, por PID, y borrá tus temporales, por ruta exacta. Nunca por patrón: en la máquina trabajan otros.
+
 ## Ejemplo
 
 ```markdown

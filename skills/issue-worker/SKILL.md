@@ -67,6 +67,8 @@ gh pr create --draft --base <principal> --title "…" --body-file <archivo>
 
 ## 5. Informar y terminar
 
+Cerrá lo que dejaste vivo y borrá tus temporales ([cómo](perfil.md#lo-que-queda-corriendo)). El worktree queda: lo necesitás si te retoman.
+
 Informale al Captain por el canal directo:
 
 - la PR y el HEAD completo (`git rev-parse HEAD`), ya pusheado;

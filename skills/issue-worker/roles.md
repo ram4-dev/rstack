@@ -28,4 +28,4 @@ El único reparto de roles de rstack. Las skills y los agentes enlazan acá; si 
 
 ## Qué lo hace cumplir
 
-Los [hooks](../../README.md#lo-que-frenan-los-hooks) solo ayudan: son locales, de Claude Code, y no saben qué dijo un verifier o un auditor de UI en otra máquina. Que el `PASS` exista lo cuida el Captain. Exigirlo en GitHub, con un check obligatorio, es trabajo aparte y todavía no está.
+Los [hooks](../../README.md#lo-que-frenan-los-hooks) solo ayudan: son locales, de Claude Code, y no saben qué dijo un verifier o un auditor de UI en otra máquina. Que el `PASS` exista lo cuida el Captain. En Pi Roam lo puede exigir GitHub, con un [check obligatorio](../../docs/harness/pi-roam.md#el-veredicto-en-github). En otras plataformas todavía no está.

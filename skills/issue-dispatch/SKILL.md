@@ -24,6 +24,8 @@ Barré la cola completa, no solo el issue que te despertó. Un issue se puede to
 
   Una línea `Depende de: #N` en un issue viejo también cuenta: pasala a la relación nativa.
 
+**Que no se pise con lo que está en curso.** Compará lo que va a tocar con los archivos de las PRs abiertas (`gh pr view <PR> --json files -q '.files[].path'`) y con los encargos que todavía no tienen PR. Si coinciden, que vaya después, o decidí cuál se mergea primero y avisale a la otra sesión, o a quien la lleva si no es tuya. Dos PRs que suben la versión del mismo paquete siempre chocan ahí.
+
 Empezá por el más viejo, mientras haya lugar en el repo y en las máquinas. Si el perfil no define labels, no hay cola: tomá solo los issues que el dueño te nombre.
 
 ## 2. Elegir la máquina
@@ -90,13 +92,24 @@ Con el veredicto final en la mano, seguí por el que corresponda. Corré los com
 2. Con `gh pr merge`, sumá `--match-head-commit <HEAD verificado>` para que no entre un commit que nadie revisó.
 3. Sin política, avisale al dueño que la PR espera su merge.
 
+Dos cosas de GitHub que confunden:
+
+- **`mergeable: UNKNOWN` no es un conflicto.** GitHub lo calcula cuando se lo pedís: volvé a preguntar a los pocos segundos. Con `CONFLICTING`, los workflows de `pull_request` no corren, así que una PR sin ningún check puede ser eso.
+- **PRs encadenadas.** Al mergear la de abajo, la de arriba cambia su base a la rama principal solo si se borró la rama de abajo. Comprobá `baseRefName` y, si hace falta, `gh pr edit <PR> --base <principal>` antes de mergearla: si no, entra en una rama que ya nadie usa. Si para acomodarla hizo falta un commit, se verifica de nuevo.
+
 ## Fallos
 
 Una sesión que terminó sin cumplir su encargo se retoma con **Decir**, para que siga desde git, la PR y su rastro. Dale unos minutos antes: puede estar por informar. Hasta tres veces; después cambiá `trabajando` por `falló`, comentá el último error y avisale al dueño.
 
+**Si cambia el encargo de una sesión que está trabajando,** el mensaje tiene que entrar en ese turno. Uno que espera a que termine puede tardar horas, y mientras tanto hace lo que ya no querés. Lo que no cambia su trabajo, que espere.
+
+**Que figure trabajando no prueba que siga viva.** Si hace rato que no hay nada nuevo, mirá en su máquina si corre algún proceso suyo y si avanza: CPU, un archivo o un log que crece, un commit. Un comando largo puede estar bien. Si no hay proceso o está colgado, frenala y retomala desde git, sin abrir otra igual.
+
 Un worker que informa un bloqueo no se reintenta igual: resolvé lo que falta o preguntale al dueño. Si no tiene salida, `falló`.
 
 ## Límites de uso
+
+Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva. Mientras quede, no frenes: el que sobra se pierde en el reset. Si no alcanza para todo, terminá lo que está en curso antes de abrir algo nuevo, y anotá en qué orden sigue el resto después del reset.
 
 Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo ni de proveedor, no gastes otro crédito y no le preguntes al dueño: solo cambia si él lo pide.
 
@@ -108,4 +121,8 @@ Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo
 
 ## Cerrar
 
-Cuando el issue se cierra, el worktree del worker se borra con `git worktree remove` y después van **Cerrar** sus sesiones, incluido el auditor de UI si se abrió. Si git se niega porque hay cambios sin commitear, dejalo y avisale al dueño. Después barré la cola: puede haber issues que recién se desbloquearon.
+Cuando el issue se cierra, el worktree del worker se borra con `git worktree remove` y después van **Cerrar** sus sesiones, incluido el auditor de UI si se abrió. Si git se niega porque hay cambios sin commitear, dejalo y avisale al dueño.
+
+Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo). Lo que dejó una que se cortó lo limpiás vos al cerrarla, desde una sesión en esa máquina: sus procesos, su clon y sus temporales, por su PID y su ruta exacta. Antes comprobá que no haya commits sin subir. Lo que no sepas de quién es no se borra: preguntale al dueño.
+
+Después barré la cola: puede haber issues que recién se desbloquearon.

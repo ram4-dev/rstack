@@ -18,7 +18,7 @@ Las skills de Captain nombran estas operaciones. Cómo se hace cada una está en
 | Operación | Qué tiene que lograr |
 |---|---|
 | **Abrir** | Una sesión nueva, sin tu conversación, con nombre, encargo, máquina y modelo |
-| **Decir** | Mandarle un mensaje a una sesión que ya existe, y que siga desde donde estaba |
+| **Decir** | Mandarle un mensaje a una sesión que ya existe, y que siga desde donde estaba. Si está trabajando, elegir si entra en ese turno o espera a que termine |
 | **Leer** | El estado y el último informe de una sesión |
 | **Contar** | Las sesiones activas en cada máquina, de todos los Captains |
 | **Cerrar** | Frenar una sesión, o archivarla cuando terminó |
@@ -67,6 +67,8 @@ Son dos puertas, y su detalle está en [`issue-dispatch`](../issue-dispatch/SKIL
 ## Merge
 
 Pasada la segunda puerta, seguí `merge` del perfil. Si el perfil no lo define, mergea el dueño. Desplegar, tocar producción o manejar secretos necesita su permiso explícito.
+
+Publicar en un repo de otros (un issue, una PR, un comentario) también: preguntale al dueño con el texto a la vista. Antes leé las reglas de ese repo, porque algunos piden que lo escriba una persona.
 
 ## Hablar con el dueño
 
