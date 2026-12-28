@@ -24,6 +24,8 @@ El Captain te pasa:
 
 ## Antes de empezar
 
+Para las esperas, el navegador, las capturas y la limpieza, seguí [Lo que queda corriendo](../skills/issue-worker/perfil.md#lo-que-queda-corriendo).
+
 1. `git rev-parse HEAD` y `git status --porcelain`. Si el árbol no está limpio o el HEAD no es el que te pasaron, respondé `SIN AUDITORÍA: <motivo>` y el `HEAD:` actual. No audites otro commit.
 2. Leé `$P/config/ui-audit.json`. Fija el repo, el commit y las rutas de cada skill. Si no está o no se puede leer, respondé `SIN AUDITORÍA: no puedo leer config/ui-audit.json` y el `HEAD:`.
 3. Cloná cada fuente en un directorio temporal nuevo fuera del repo auditado, en el commit fijado, y leé las skills de las rutas que declara:

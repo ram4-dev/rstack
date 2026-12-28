@@ -25,4 +25,5 @@ Cómo se hace en Capy cada [operación del Captain](../../skills/captain/SKILL.m
 
 - **Hooks.** Los de rstack son de Claude Code: en un thread de Capy no corren. Lo que frena una PR ahí es que el Captain siga el flujo.
 - **Dispositivos.** Usá solo las máquinas de la config. `machine: "cloud"` y `"fresh"` abren sesiones fuera de ella.
+- **Cupo de uso.** No hay una forma comprobada de mirarlo antes. Preguntale al dueño si vas a abrir muchos threads; si no contesta, seguí hasta el límite.
 - **Límites de uso.** Aparecen como un pedido `kind: credits` o un `credits_consent_required` con un mensaje de límite. Confirmá que sea del thread y no de un subagente suyo. No autorices créditos: [se espera el reset](../../skills/issue-dispatch/SKILL.md#límites-de-uso).

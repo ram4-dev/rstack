@@ -30,7 +30,7 @@ Empezá por el más viejo, mientras haya lugar en el repo y en las máquinas. Si
 
 ## 2. Elegir la máquina
 
-Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier o un auditor de UI también la máquina de su worker. Si la deja en cola, cuenta como abierta: el issue conserva `trabajando` y no la pidas de nuevo. Vuelve a listo solo si te avisan que ya no puede abrirse, o si la cancelás. Si la rechaza sin encolarla, vale lo mismo que no tener candidatas. En las demás, elegís vos:
+Si en tu plataforma la máquina la elige **Abrir**, y lo dice [su adaptador](../captain/SKILL.md#operaciones-de-la-plataforma), no cuentes ni midas: pasale el rol, el repo y la complejidad, y para un verifier o un auditor de UI también la máquina de su worker. Si no la abre en el momento, seguí [la tabla](#si-la-sesión-no-se-abre). En las demás, elegís vos:
 
 **Contar** es primero: cuántas sesiones de worker y de verifier hay activas en cada máquina, sumando las de todos los Captains. El auditor de UI cuenta como verifier para el cupo y la carga. Activa es la que está trabajando o esperando una respuesta; una que ya informó y terminó su turno no ocupa lugar. El Architect tampoco.
 
@@ -41,13 +41,28 @@ node $P/scripts/machine-load.mjs --role worker --repo <owner/repo> --complexity 
 
 Toma las candidatas de `scripts/dispatch-config.mjs`, mide cada una por `ssh`, descarta las que no llegan al mínimo, no responden o están en su tope, y ordena el resto por carga por núcleo. Usá la primera. El nombre de la máquina en la config tiene que ser también su alias de `ssh`; sin `ssh`, `--probe` imprime el comando para correr en la máquina y `--result` recibe lo que devolvió.
 
-Si no queda ninguna, el issue sigue, o vuelve, con el label de listo. Anotalo y volvé a mirar en el próximo despertar. No uses una máquina que no esté en la lista.
+Si no queda ninguna, la sesión [no se abre](#si-la-sesión-no-se-abre). No uses una máquina que no esté en la lista.
 
 Si el repo tiene `.rstack/machine-setup.sh`, corre una vez por máquina, antes del primer worker. Puede pedir permisos de administrador: en ese caso lo corre el dueño.
 
+### Si la sesión no se abre
+
+Es la única regla para esto, y depende del rol. «Worker» es el primero del issue. Uno que reemplaza a otro, con la rama o la PR ya hecha, sigue la columna de la derecha.
+
+| Qué pasó | Worker | Verifier, auditor de UI o worker de reemplazo |
+|---|---|---|
+| Quedó en cola | El issue queda en `trabajando`. Se abre sola: no la pidas de nuevo | Igual, con la PR en borrador |
+| No hay máquina o modelo, la rechazaron, o cayó de la cola | El issue vuelve a listo. Lo tomás en el próximo despertar | El issue sigue en `trabajando` y la PR en borrador. Pedila de nuevo en el próximo despertar |
+| La cancelaste vos | El issue vuelve a listo | El issue sigue en `trabajando` y la PR en borrador. Pedí otra si todavía hace falta |
+| La canceló una persona | El issue pasa a `pregunta`. Preguntale al dueño antes de pedir otra | Igual, con la PR en borrador |
+
+- **Si esperar no lo arregla,** como una regla que no la deja en ninguna máquina, avisale al dueño la primera vez.
+- **Un auditor que no se abrió no es una auditoría fallida:** no gasta el reintento del [paso 5](#5-verificar).
+- **Si el HEAD cambió mientras un verifier o un auditor esperaba,** cancelalo y pedí otro con el HEAD nuevo.
+
 ## 3. Elegir el modelo
 
-Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementation` para el worker y `verifier` para el verifier y el auditor de UI. Pasá `reasoning_mode` solo si no es `null`. La complejidad decide la máquina, no el modelo. Si ese modelo no está disponible, el issue espera: no elijas otro.
+Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementation` para el worker y `verifier` para el verifier y el auditor de UI. Pasá `reasoning_mode` solo si no es `null`. La complejidad decide la máquina, no el modelo. Si ese modelo no está disponible, no elijas otro: la sesión [no se abre](#si-la-sesión-no-se-abre).
 
 ## 4. Abrir el worker
 
@@ -58,7 +73,7 @@ Leé `$P/config/models.json`, la única fuente, en cada despacho: `implementatio
    - que siga la skill `issue-worker` de rstack y el perfil del repo;
    - si pasa por diseño: que escriba `.ael/` primero, el proyecto del chat, quién es el Architect, y que no implemente hasta tu confirmación directa con el recibo ([`diseno.md`](../issue-worker/diseno.md));
    - las reglas de la tripulación, si tu plataforma no se las da sola.
-4. Comentá en el issue que lo tomó un agente, con la rama. Si la sesión no se pudo abrir, volvé el label a listo. En cola no es eso: [sigue en `trabajando`](#2-elegir-la-máquina).
+4. Comentá en el issue que lo tomó un agente, con la rama. Si la sesión no se abrió, seguí [la tabla](#si-la-sesión-no-se-abre).
 
 ## 5. Verificar
 
@@ -99,17 +114,21 @@ Dos cosas de GitHub que confunden:
 
 ## Fallos
 
-Una sesión que terminó sin cumplir su encargo se retoma con **Decir**, para que siga desde git, la PR y su rastro. Dale unos minutos antes: puede estar por informar. Hasta tres veces; después cambiá `trabajando` por `falló`, comentá el último error y avisale al dueño.
+Una sesión que se cortó o terminó sin cumplir su encargo sigue la regla de su rol. Dale unos minutos antes: puede estar por informar. Un [límite de uso](#límites-de-uso) no cuenta como corte.
+
+- **Worker:** retomalo con **Decir**, para que siga desde git, la PR y su rastro. Hasta tres veces; después cambiá `trabajando` por `falló`, comentá el último error y avisale al dueño.
+- **Verifier:** si su HEAD sigue siendo el de la PR, retomalo con **Decir**, hasta tres veces. Si no termina, o el HEAD cambió, abrí uno nuevo. Si el nuevo tampoco termina, avisale al dueño. El issue sigue en `trabajando` y la PR en borrador: lo que falló es la revisión, no el trabajo.
+- **Auditor de UI:** no se retoma. Vale el reintento del [paso 5](#5-verificar), en una sesión nueva.
 
 **Si cambia el encargo de una sesión que está trabajando,** el mensaje tiene que entrar en ese turno. Uno que espera a que termine puede tardar horas, y mientras tanto hace lo que ya no querés. Lo que no cambia su trabajo, que espere.
 
-**Que figure trabajando no prueba que siga viva.** Si hace rato que no hay nada nuevo, mirá en su máquina si corre algún proceso suyo y si avanza: CPU, un archivo o un log que crece, un commit. Un comando largo puede estar bien. Si no hay proceso o está colgado, frenala y retomala desde git, sin abrir otra igual.
+**Que figure trabajando no prueba que siga viva.** Si hace rato que no hay nada nuevo, mirá en su máquina si corre algún proceso suyo y si avanza: CPU, un archivo o un log que crece, un commit. Un comando largo puede estar bien. Si no hay proceso o está colgado, frenala y tratala como una que se cortó.
 
 Un worker que informa un bloqueo no se reintenta igual: resolvé lo que falta o preguntale al dueño. Si no tiene salida, `falló`.
 
 ## Límites de uso
 
-Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva, como diga tu adaptador. Mientras quede, no frenes: el que sobra se pierde en el reset. Si no alcanza para todo, terminá lo que está en curso antes de abrir algo nuevo, y anotá en qué orden sigue el resto después del reset.
+Antes de abrir varias sesiones, mirá cuánto cupo queda y cuándo se renueva, como diga tu adaptador. En una suscripción, mientras quede no frenes: el que sobra se pierde en el reset. Con una clave que se paga por uso no hay reset, y cada sesión cuesta: respetá el tope que te dio el dueño. Si no alcanza para todo, terminá lo que está en curso antes de abrir algo nuevo, y anotá en qué orden sigue el resto después del reset.
 
 Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo ni de proveedor, no gastes otro crédito y no le preguntes al dueño: solo cambia si él lo pide.
 
@@ -123,6 +142,6 @@ Cuando un proveedor llega a su límite, se espera el reset. No cambies de modelo
 
 Cuando el issue se cierra, el worktree del worker se borra con `git worktree remove` y después van **Cerrar** sus sesiones, incluido el auditor de UI si se abrió. Si git se niega porque hay cambios sin commitear, dejalo y avisale al dueño.
 
-Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo). Lo que dejó una que se cortó lo limpiás vos al cerrarla, desde una sesión en esa máquina: sus procesos, su clon y sus temporales, por su PID y su ruta exacta. Antes comprobá en cada clon y worktree que `git status --porcelain` salga vacío y que no haya commits sin subir ni nada en `git stash list`. Si hay algo, no borres y avisale al dueño. Lo que no sepas de quién es no se borra: preguntale al dueño.
+Cada sesión [limpia lo suyo antes de informar](../issue-worker/perfil.md#lo-que-queda-corriendo). Lo que dejó una que se cortó lo limpiás vos al cerrarla, desde una sesión en esa máquina: sus procesos, su clon y sus temporales, por su PID y su ruta exacta. Antes comprobá en cada clon y worktree que `git status --porcelain` salga vacío y que no haya commits sin subir ni nada en `git stash list`. Con `--ignored`, mirá además que no haya algo que no se pueda rehacer, como un `.env` o datos de prueba. Si hay algo, no borres y avisale al dueño. Lo que no sepas de quién es no se borra: preguntale al dueño.
 
 Después barré la cola: puede haber issues que recién se desbloquearon.
