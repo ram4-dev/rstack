@@ -30,16 +30,35 @@ pub struct Actor { pub kind: ActorKind, pub id: Id }
 @std.Json(rename_all: "snake_case")
 pub enum Create { Inert, StartsWork }
 
-/// Lo que un adaptador promete y cambia cómo se lo recupera.
+/// Los comandos que cambian algo. Los demás solo miran, y repetirlos no hace daño.
 @derive(Copy, Eq, Hash, Show, std.Json)
-@std.Json(deny_unknown_fields)
-pub struct ExecutionFacts {
-    pub create: Create,
-    /// Repetir el comando de crear da la misma sesión.
-    pub create_idempotent: bool,
-    /// Repetir el comando de enviar entra una sola vez.
-    pub submit_idempotent: bool,
+pub enum EffectName {
+    @std.Json(rename: "session.create") SessionCreate,
+    @std.Json(rename: "turn.submit") TurnSubmit,
+    @std.Json(rename: "turn.cancel") TurnCancel,
+    @std.Json(rename: "session.archive") SessionArchive,
+    @std.Json(rename: "issue.comment") IssueComment,
+    @std.Json(rename: "issue.label") IssueLabel,
+    @std.Json(rename: "change.ready") ChangeReady,
+    @std.Json(rename: "check.publish") CheckPublish,
+    @std.Json(rename: "human.ask") HumanAsk,
+    @std.Json(rename: "human.notify") HumanNotify,
+    @std.Json(rename: "human.withdraw") HumanWithdraw,
 }
+
+/// Lo que un adaptador promete y cambia qué puede contestar cuando le repiten un comando.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Facts {
+    /// Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta.
+    pub remembers: bool,
+    /// Los que, repetidos con el mismo `command_id`, entran una sola vez.
+    pub idempotent: Vec<EffectName>,
+}
+/// Los de `execution`, que además dice qué es crear.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ExecutionFacts { pub create: Create, pub remembers: bool, pub idempotent: Vec<EffectName> }
 
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
@@ -67,7 +86,7 @@ pub enum TriggersCapability { Schedule, Label, Webhook }
 @std.Json(deny_unknown_fields)
 pub struct Nothing {}
 
-/// Lo que se dice de un puerto. `facts` en `execution`: `None` si no los sabe, y así no entra.
+/// Lo que se dice de un puerto. `facts`: `None` si no los sabe, y así no entra.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Port<C, F> { pub major: u64, pub minor: u64, pub capabilities: Vec<C>, pub facts: F }
@@ -77,9 +96,9 @@ pub struct Port<C, F> { pub major: u64, pub minor: u64, pub capabilities: Vec<C>
 pub struct Ports {
     @std.Json(omit_empty) pub execution: Option<Port<ExecutionCapability, Option<ExecutionFacts>>>,
     @std.Json(omit_empty) pub machines: Option<Port<MachinesCapability, Nothing>>,
-    @std.Json(omit_empty) pub scm: Option<Port<ScmCapability, Nothing>>,
-    @std.Json(omit_empty) pub checks: Option<Port<ChecksCapability, Nothing>>,
-    @std.Json(omit_empty) pub human: Option<Port<HumanCapability, Nothing>>,
+    @std.Json(omit_empty) pub scm: Option<Port<ScmCapability, Option<Facts>>>,
+    @std.Json(omit_empty) pub checks: Option<Port<ChecksCapability, Option<Facts>>>,
+    @std.Json(omit_empty) pub human: Option<Port<HumanCapability, Option<Facts>>>,
     @std.Json(omit_empty) pub usage: Option<Port<UsageCapability, Nothing>>,
     @std.Json(omit_empty) pub triggers: Option<Port<TriggersCapability, Nothing>>,
 }
@@ -94,25 +113,29 @@ pub enum Hello {
 
 // ─── Resultados ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+/// Lo que impide empezar un comando, sin haber mirado nada.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Hindrance { StaleEpoch, Expired, Unsupported, Invalid }
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum Refusal {
+    StaleEpoch,
+    Expired,
+    Unsupported,
+    Invalid,
     Policy,
     Permission,
     Capacity,
-    Invalid,
     Gone,
     /// El commit ya no es el que se nombró.
     Moved,
-    Unsupported,
-    StaleEpoch,
-    Expired,
 }
 
-/// `None`: seguro que no pasó nada. `Unknown`: no se sabe, y obliga a mirar antes de repetir.
+/// `None`: consta que no pasó nada. `Unknown`: no se sabe, y obliga a mirar antes de pedir otra cosa.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "effect", rename_all: "snake_case", deny_unknown_fields)
-pub enum Effect<T> { Done { value: T }, None { why: Refusal, detail: str }, Unknown { detail: str } }
+pub enum Effect<T, W> { Done { value: T }, None { why: W, detail: str }, Unknown { detail: str } }
 
 // ─── execution: sesiones de agentes ──────────────────────────────────────────────────────────────────────────────
 
@@ -154,7 +177,7 @@ pub enum Stopper { Factory, Other }
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
 pub enum TurnState {
-    /// El envío no existe.
+    /// Consta que el envío nunca entró.
     Absent {},
     Queued {},
     Running {},
@@ -164,7 +187,7 @@ pub enum TurnState {
     Cancelled { by: Stopper, foreign_inputs: Option<u64> },
     /// Se pidió cancelar y no se frenó: lleva además trabajo ajeno. Sigue.
     Shared { others: u64 },
-    /// La sesión ya no se puede leer. No dice cómo terminó.
+    /// El envío entró, o pudo haber entrado, y la sesión ya no se puede leer: volver a preguntar no sirve.
     Unreachable { detail: str },
 }
 
@@ -186,22 +209,23 @@ pub struct Created { pub session: Ref, pub workspace: WorkspaceState }
 
 // ─── machines: inventario y medición ─────────────────────────────────────────────────────────────────────────────
 
+/// Cada dato que la máquina no diga es `None`.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Measure {
     pub at_ms: u64,
-    pub cores: u64,
-    pub cpu_percent_milli: u64,
-    pub load_per_core_milli: u64,
+    pub cores: Option<u64>,
+    pub cpu_percent_milli: Option<u64>,
+    pub load_per_core_milli: Option<u64>,
     pub cpu_wait_percent_milli: Option<u64>,
-    pub ram_gb_milli: u64,
-    pub ram_total_gb_milli: u64,
-    pub swap_used_gb_milli: u64,
-    pub swap_total_gb_milli: u64,
-    pub memory_pressure: bool,
-    pub disk_gb_milli: u64,
+    pub ram_gb_milli: Option<u64>,
+    pub ram_total_gb_milli: Option<u64>,
+    pub swap_used_gb_milli: Option<u64>,
+    pub swap_total_gb_milli: Option<u64>,
+    pub memory_pressure: Option<bool>,
+    pub disk_gb_milli: Option<u64>,
     /// Lo que comandos pesados reservaron y todavía no usan.
-    pub promised_gb_milli: u64,
+    pub promised_gb_milli: Option<u64>,
 }
 
 @derive(Copy, Eq, Hash, Show, std.Json)
@@ -222,6 +246,7 @@ pub struct Machine {
     pub access: Access,
     pub measure: Option<Measure>,
     /// Todas las sesiones que trabajan ahí, de quien sean. `None`: no se sabe. Vacía: consta que no hay ninguna.
+    /// `attempt: None`: no es de la factory, o no lo sabe.
     pub occupancy: Option<Vec<Occupant>>,
 }
 @derive(Eq, Hash, Show, std.Json)
@@ -330,6 +355,10 @@ pub struct Choice { pub id: Id, pub label: str }
 @std.Json(deny_unknown_fields)
 pub struct Window { pub minutes: u64, pub percent_milli: u64, pub resets_at_ms: Option<u64> }
 
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum TriggerKind { Schedule, Label, Webhook }
+
 // ─── Comandos y eventos ──────────────────────────────────────────────────────────────────────────────────────────
 
 @derive(Eq, Hash, Show, std.Json)
@@ -381,39 +410,61 @@ pub enum Command {
     HumanWithdraw { question_id: Id },
 }
 
+/// Qué comando se mandó, sin lo que llevaba.
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum CommandName {
+    @std.Json(rename: "session.create") SessionCreate,
+    @std.Json(rename: "turn.submit") TurnSubmit,
+    @std.Json(rename: "turn.inspect") TurnInspect,
+    @std.Json(rename: "turn.cancel") TurnCancel,
+    @std.Json(rename: "session.archive") SessionArchive,
+    @std.Json(rename: "machines.observe") MachinesObserve,
+    @std.Json(rename: "issue.read") IssueRead,
+    @std.Json(rename: "issue.comment") IssueComment,
+    @std.Json(rename: "issue.label") IssueLabel,
+    @std.Json(rename: "change.read") ChangeRead,
+    @std.Json(rename: "change.ready") ChangeReady,
+    @std.Json(rename: "branch.read") BranchRead,
+    @std.Json(rename: "check.publish") CheckPublish,
+    @std.Json(rename: "human.ask") HumanAsk,
+    @std.Json(rename: "human.notify") HumanNotify,
+    @std.Json(rename: "human.withdraw") HumanWithdraw,
+}
+
 /// Los que contestan un comando traen su `command_id`.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "type", deny_unknown_fields)
 pub enum Event {
     @std.Json(rename: "session.created")
-    SessionCreated { command_id: Id, result: Effect<Created> },
+    SessionCreated { command_id: Id, result: Effect<Created, Refusal> },
     /// Si el envío entró. Cómo va el turno lo dice `turn.state`.
     @std.Json(rename: "turn.submitted")
-    TurnSubmitted { command_id: Id, result: Effect<Nothing> },
-    /// Contesta a `turn.inspect` y a `turn.cancel`.
+    TurnSubmitted { command_id: Id, result: Effect<Nothing, Refusal> },
+    /// Contesta a `turn.inspect` y a `turn.cancel`. `Unknown`: no se pudo preguntar, y más tarde quizá sí. `None`: algo
+    /// impidió empezar; nunca dice cómo está el turno.
     @std.Json(rename: "turn.state")
-    TurnStateSeen { command_id: Id, result: Effect<TurnState> },
+    TurnStateSeen { command_id: Id, result: Effect<TurnState, Hindrance> },
     /// Un aviso que nadie pidió.
     @std.Json(rename: "turn.changed")
     TurnChanged { attempt: Id, turn: u64, session: Ref, state: TurnState },
     @std.Json(rename: "session.archived")
-    SessionArchived { command_id: Id, result: Effect<Nothing> },
+    SessionArchived { command_id: Id, result: Effect<Nothing, Refusal> },
     @std.Json(rename: "machines.observed")
-    MachinesObserved { command_id: Id, result: Effect<Observed> },
+    MachinesObserved { command_id: Id, result: Effect<Observed, Refusal> },
     @std.Json(rename: "issue.seen")
-    IssueSeen { command_id: Id, result: Effect<Issue> },
+    IssueSeen { command_id: Id, result: Effect<Issue, Refusal> },
     @std.Json(rename: "change.seen")
-    ChangeSeen { command_id: Id, result: Effect<Change> },
+    ChangeSeen { command_id: Id, result: Effect<Change, Refusal> },
     @std.Json(rename: "branch.seen")
-    BranchSeen { command_id: Id, result: Effect<BranchRules> },
+    BranchSeen { command_id: Id, result: Effect<BranchRules, Refusal> },
     /// Contesta a los de `scm` que escriben.
     @std.Json(rename: "scm.done")
-    ScmDone { command_id: Id, result: Effect<Written> },
+    ScmDone { command_id: Id, result: Effect<Written, Refusal> },
     @std.Json(rename: "check.published")
-    CheckPublished { command_id: Id, result: Effect<Published> },
+    CheckPublished { command_id: Id, result: Effect<Published, Refusal> },
     /// Si la pregunta, el aviso o el retiro llegaron.
     @std.Json(rename: "human.done")
-    HumanDone { command_id: Id, result: Effect<Nothing> },
+    HumanDone { command_id: Id, result: Effect<Nothing, Refusal> },
     /// `command_id`: el de la pregunta. `by`: quién contestó, comprobado por el adaptador.
     @std.Json(rename: "human.answered")
     HumanAnswered { command_id: Id, question_id: Id, option: Option<Id>, text: str, by: Actor },
@@ -423,7 +474,7 @@ pub enum Event {
     @std.Json(rename: "clock.tick")
     ClockTick {},
     @std.Json(rename: "trigger.fired")
-    TriggerFired { trigger: Id, fired_for_ms: u64 },
+    TriggerFired { trigger: Id, by: TriggerKind, fired_for_ms: u64 },
 }
 
 // ─── Sobres ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -437,11 +488,13 @@ pub enum ToAdapter {
     Refused { v: One, missing: Vec<Id>, @std.Json(omit_empty) ext: Option<std.json.Value> },
     Command {
         v: One,
-        /// Se repite con el mismo hasta que un evento lo cierra. Con otro `command` es un error.
+        /// Se repite con el mismo hasta que un evento lo cierra. Solo cambian `again` y `host_epoch`.
         command_id: Id,
+        /// Ya se mandó antes, o pudo haberse mandado.
+        again: bool,
         /// Quién manda sobre la carpeta de estado: crece con cada host.
         host_epoch: u64,
-        /// Desde ese momento ya no se empieza.
+        /// Desde ese momento ya no se empieza. No dice que no haya empezado antes.
         expires_at_ms: u64,
         command: Command,
         @std.Json(omit_empty) ext: Option<std.json.Value>,
@@ -456,7 +509,7 @@ pub enum EventEnvelope {
         v: One,
         /// Dicho otra vez es el mismo. Con otro `event` es un error, no una corrección.
         event_id: Id,
-        /// La mayor que el adaptador conoce.
+        /// La que le dio el host. Cuál es la vigente lo sabe el host, no este campo.
         host_epoch: u64,
         at_ms: u64,
         event: Event,

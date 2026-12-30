@@ -1,10 +1,12 @@
 // Los casos de `protocol/casos/`: los mismos que corre `factory/protocol_tests.blood`.
+import legacy from "node:assert";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
 	type CommandEnvelope,
 	COMMANDS,
+	EFFECTS,
 	EVENTS,
 	EventEnvelope,
 	Hello,
@@ -16,7 +18,7 @@ import {
 	type SealedRequest,
 	ToAdapter,
 } from "../protocol.ts";
-import { acceptCommand, acceptEvent, acceptRequest, greet, MAY } from "../rules.ts";
+import { acceptEvent, acceptRequest, greet, MAY, react } from "../rules.ts";
 import { read, type Shape, Unreadable, write } from "../wire.ts";
 
 type Case = {
@@ -31,6 +33,8 @@ type Case = {
 	line?: string;
 	/** Lo que se vuelve a escribir, si no es la misma línea. */
 	writes?: string;
+	/** Vuelve el mismo valor, escrito de otra forma. */
+	same?: "value";
 	gives: unknown;
 };
 const SHAPES = { hello: Hello, to_adapter: ToAdapter, event: EventEnvelope, request: RequestEnvelope, sealed: Sealed };
@@ -48,9 +52,9 @@ function outcome({ check, given }: Case, message: unknown): unknown {
 		case "read":
 			return "ok";
 		case "greet":
-			return greet(message as Hello, given.needs, given.host_epoch);
+			return greet(message as Hello, given);
 		case "command":
-			return acceptCommand(given, message as CommandEnvelope);
+			return react(given, message as CommandEnvelope);
 		case "event":
 			return acceptEvent(given, message as SealedEvent);
 		case "request":
@@ -76,13 +80,18 @@ for (const { file, lines } of files)
 					return;
 				}
 				assert.equal(JSON.stringify(outcome(each, message)), JSON.stringify(each.gives));
-				assert.equal(write(shape, message), each.writes ?? line);
+				const back = write(shape, message);
+				// Sin `strict`: el orden de las claves no cuenta, y `-0` es `0`.
+				if (each.same) legacy.deepEqual(JSON.parse(back), JSON.parse(line));
+				else assert.equal(back, each.writes ?? line);
 			});
 		}
 	});
 
 describe("los casos alcanzan", () => {
-	const good = cases.filter(({ gives }) => gives === "ok").map(({ message }) => message ?? {});
+	const good = cases
+		.filter(({ gives }) => gives === "ok" || (gives as { do?: string }).do === "start")
+		.map(({ message }) => message ?? {});
 	const types = (group: object) => Object.values(group).flatMap((port) => Object.keys(port));
 	it("cada comando, evento y pedido tiene uno que se acepta", () => {
 		const seen = new Set(good.map((m) => (m.command ?? m.told?.event ?? m.asked?.request)?.type));
@@ -97,6 +106,30 @@ describe("los casos alcanzan", () => {
 			assert.ok(verdicts.includes("wrong_port"), port);
 			assert.ok(verdicts.includes("stale_epoch"), port);
 		}
+	});
+	it("cada comando tiene sus casos en cada momento de una entrega, con memoria y sin ella", () => {
+		const moments = [
+			"antes de empezar",
+			"empezado y sin respuesta",
+			"terminado y sin respuesta",
+			"repetido, y la primera vez no llegó",
+			"repetido y vencido",
+			"repetido por un host nuevo",
+			"repetido por un host viejo",
+		];
+		const names = cases.map((each) => each.case);
+		for (const type of types(COMMANDS))
+			for (const moment of moments)
+				for (const who of ["con memoria", "sin memoria"])
+					assert.ok(
+						names.some((name) => name.startsWith(`${type} · ${moment} · ${who}`)),
+						`falta ${type} · ${moment} · ${who}`,
+					);
+	});
+	it("ningún caso contesta «no pasó nada» de algo que pudo haber empezado", () => {
+		for (const { case: name, check, given, message, gives } of cases)
+			if (check === "command" && (gives as { do: string }).do === "none" && (EFFECTS as readonly string[]).includes(message.command.type))
+				assert.ok(given.record === "never" || (given.record === null && !message.again), name);
 	});
 	it("cada fila de quién puede qué tiene uno que puede y uno que no", () => {
 		for (const row of Object.keys(MAY)) {
@@ -114,14 +147,30 @@ describe("los casos alcanzan", () => {
 });
 
 it("los tipos del núcleo no nombran ningún harness, servicio ni producto", () => {
-	const named = /\b(roam|pi|github|gitlab|gh|durable|collie|captain|balancer|rebaño|claude|codex|opencode|agentbase|pr)\b/i;
-	// Con guiones bajos y mayúsculas adentro también: `roamSession`, `github_id`.
-	const words = (text: string) => text.replaceAll(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
-	const names = (text: string) => named.exec(words(text))?.[0];
+	// Los largos se buscan en cualquier parte y sin separadores: `gitHubId`, `git_hub`, `roamSession`.
+	const long = /roam|github|gitlab|agentbase|opencode|codex|claude|collie|captain|balancer|durable/i;
+	// Los cortos, como palabra entera: en el texto tal cual, y con `_` y las mayúsculas de adentro separadas.
+	const short = /\b(?:pi|gh|prs?)\b/i;
+	const names = (text: string) =>
+		long.exec(text.replaceAll(/[_-]/g, ""))?.[0] ??
+		short.exec(text)?.[0] ??
+		short.exec(text.replaceAll(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " "))?.[0];
 	// El borrador nombraba uno en `transport`.
-	assert.equal(names('transport: "roam" | "ssh"'), "roam");
-	assert.equal(names("githubId: string"), "github");
-	assert.equal(names("roam_session: Id"), "roam");
+	for (const text of [
+		'transport: "roam" | "ssh"',
+		"GitHub",
+		"AgentBase",
+		"las PRs",
+		"una PR",
+		"githubId: string",
+		"git_hub",
+		"roam_session: Id",
+		"piSession",
+		"PI_HOME",
+		"gh_token",
+	])
+		assert.ok(names(text), text);
+	for (const text of ["copiar", "api", "sprint", "tapia", "high"]) assert.equal(names(text), undefined, text);
 	const repo = new URL("../../", import.meta.url);
 	for (const file of ["protocol", "wire", "rules"])
 		for (const path of [`factory/${file}.blood`, `adapters/${file}.ts`])

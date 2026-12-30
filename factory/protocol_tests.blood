@@ -3,10 +3,6 @@ namespace factory
 
 priv const CASES: str = "../protocol/casos"
 
-@derive(std.Json)
-@std.Json(deny_unknown_fields)
-priv struct Greeting { priv needs: Vec<str>, priv host_epoch: u64 }
-
 /// La línea como la escribe quien la leyó. Cada una es la misma que entró, o la de `writes`.
 priv fn again(kind: str, line: str) -> str fails { Unreadable } {
     match kind {
@@ -23,13 +19,10 @@ priv fn outcome(case: std.json.Cursor, line: str) -> str fails { std.json.Bad, U
     match case.field("check")?.as_str()? {
         "read" => { let _ = again(case.field("as")?.as_str()?, line)?; "\"ok\"" },
         "greet" => {
-            let given = case.field("given")?.decode<Greeting>()?
-            write(greet(read<Hello>(line)?, given.needs, given.host_epoch))
+            let terms = case.field("given")?.decode<Terms>()?
+            write(greet(read<Hello>(line)?, terms))
         },
-        "command" => match accept_command(case.field("given")?.decode<Receiver>()?, read<ToAdapter>(line)?) {
-            .Some(why) => std.json.encode(why),
-            .None => "\"ok\"",
-        },
+        "command" => std.json.encode(react(case.field("given")?.decode<Receiver>()?, read<ToAdapter>(line)?)),
         "event" => std.json.encode(accept_event(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
         "request" => std.json.encode(accept_request(read<Sealed>(line)?)),
         other => "no hay una prueba $other",
@@ -42,6 +35,27 @@ priv fn kind_of(case: std.json.Cursor) -> str fails { std.json.Bad } {
         "greet" => "hello",
         "command" => "to_adapter",
         _ => "sealed",
+    }
+}
+
+/// El mismo valor: el orden de las claves y la forma de escribir un número no cuentan.
+priv fn alike(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a, b) {
+        (.Number { .. }, .Number { .. }) => a.as_f64() == b.as_f64(),
+        (.List { items: x }, .List { items: y }) => {
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() { if !alike(x[i], y[i]) { return false } }
+            true
+        },
+        (.Object { keys, values }, .Object { keys: others, .. }) => {
+            if keys.len() != others.len() { return false }
+            for i in 0..keys.len() {
+                let .Some(other) = b.get_view(keys[i]) else { return false }
+                if !alike(values[i], other) { return false }
+            }
+            true
+        },
+        _ => std.json.encode(a) == std.json.encode(b),
     }
 }
 
@@ -64,6 +78,11 @@ priv fn wrong(text: str) -> Option<str> fails { std.json.Bad, std.Malformed } {
     let same = case.opt_str("writes")? ?? line
     let kind = kind_of(case)?
     let back = again(kind, line) catch { Unreadable { field, .. } => "ilegible: $field" }
+    if case.get_field("same")?.is_some() {
+        // Vuelve lo mismo, escrito de otra forma.
+        if !alike(std.json.Value.parse(back)?, std.json.Value.parse(line)?) { return .Some("$name: volvió como $back") }
+        return .None
+    }
     if back != same { return .Some("$name: volvió como $back") }
     .None
 }

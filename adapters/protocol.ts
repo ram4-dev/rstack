@@ -37,14 +37,33 @@ const port = <C extends readonly string[], F>(facts: (value: unknown, field: str
 	optional(object({ major: whole, minor: whole, capabilities: list(word(...capabilities)), facts }));
 const noFacts = object({});
 
-/** Lo que un adaptador promete y cambia cómo se lo recupera. */
+/** Los comandos que cambian algo. Los demás solo miran, y repetirlos no hace daño. */
+export const EFFECTS = [
+	"session.create",
+	"turn.submit",
+	"turn.cancel",
+	"session.archive",
+	"issue.comment",
+	"issue.label",
+	"change.ready",
+	"check.publish",
+	"human.ask",
+	"human.notify",
+	"human.withdraw",
+] as const;
+/** Lo que un adaptador promete y cambia qué puede contestar cuando le repiten un comando. */
+const promises = {
+	/** Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta. */
+	remembers: flag,
+	/** Los que, repetidos con el mismo `command_id`, entran una sola vez. */
+	idempotent: list(word(...EFFECTS)),
+};
+export const Facts = object(promises);
+export type Facts = Infer<typeof Facts>;
 export const ExecutionFacts = object({
 	/** `inert`: una sesión creada no hace nada hasta su primer envío. `starts_work`: crear ya es trabajar. */
 	create: word("inert", "starts_work"),
-	/** Repetir el comando de crear da la misma sesión. */
-	create_idempotent: flag,
-	/** Repetir el comando de enviar entra una sola vez. */
-	submit_idempotent: flag,
+	...promises,
 });
 export type ExecutionFacts = Infer<typeof ExecutionFacts>;
 
@@ -56,7 +75,7 @@ export const Hello = oneOf("type", {
 		build: text,
 		ports: object({
 			execution: port(
-				/** `null`: no los sabe, y así no entra. */
+				/** `null`, en cualquier puerto: no los sabe, y así no entra. */
 				nullable(ExecutionFacts),
 				"archive",
 				"continue",
@@ -67,9 +86,9 @@ export const Hello = oneOf("type", {
 				"usage",
 			),
 			machines: port(noFacts, "occupancy", "identity"),
-			scm: port(noFacts, "comment", "label", "ready", "rules"),
-			checks: port(noFacts, "read_own"),
-			human: port(noFacts, "options", "grant"),
+			scm: port(nullable(Facts), "comment", "label", "ready", "rules"),
+			checks: port(nullable(Facts), "read_own"),
+			human: port(nullable(Facts), "options", "grant"),
 			usage: port(noFacts, "limits", "cost"),
 			triggers: port(noFacts, "schedule", "label", "webhook"),
 		}),
@@ -80,22 +99,25 @@ export type Hello = Infer<typeof Hello>;
 
 // ─── Resultados ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Lo que impide empezar un comando, sin haber mirado nada. */
+const HINDRANCES = ["stale_epoch", "expired", "unsupported", "invalid"] as const;
+const hindrance = word(...HINDRANCES);
+export type Hindrance = Infer<typeof hindrance>;
 const refusal = word(
+	...HINDRANCES,
 	"policy",
 	"permission",
 	"capacity",
-	"invalid",
 	"gone",
 	/** El commit ya no es el que se nombró. */
 	"moved",
-	"unsupported",
-	"stale_epoch",
-	"expired",
 );
 export type Refusal = Infer<typeof refusal>;
-/** `none`: seguro que no pasó nada. `unknown`: no se sabe, y obliga a mirar antes de repetir. */
-const effect = <T>(value: (value: unknown, field: string) => T) =>
-	oneOf("effect", { done: { value }, none: { why: refusal, detail: text }, unknown: { detail: text } });
+type Reader<T> = (value: unknown, field: string) => T;
+const effectOr = <T, W>(value: Reader<T>, why: Reader<W>) =>
+	oneOf("effect", { done: { value }, none: { why, detail: text }, unknown: { detail: text } });
+/** `none`: consta que no pasó nada. `unknown`: no se sabe, y obliga a mirar antes de pedir otra cosa. */
+const effect = <T>(value: Reader<T>) => effectOr(value, refusal);
 const nothing = object({});
 
 // ─── execution: sesiones de agentes ──────────────────────────────────────────────────────────────────────────────
@@ -123,7 +145,7 @@ export type Usage = Infer<typeof Usage>;
 /** Mensajes de otros que entraron en el turno. `null`: no se sabe, y no vale por cero. */
 const foreign_inputs = nullable(whole);
 export const TurnState = oneOf("is", {
-	/** El envío no existe. */
+	/** Consta que el envío nunca entró. */
 	absent: {},
 	queued: {},
 	running: {},
@@ -142,7 +164,7 @@ export const TurnState = oneOf("is", {
 	cancelled: { by: word("factory", "other"), foreign_inputs },
 	/** Se pidió cancelar y no se frenó: lleva además trabajo ajeno. Sigue. */
 	shared: { others: whole },
-	/** La sesión ya no se puede leer. No dice cómo terminó. */
+	/** El envío entró, o pudo haber entrado, y la sesión ya no se puede leer: volver a preguntar no sirve. */
 	unreachable: { detail: text },
 });
 export type TurnState = Infer<typeof TurnState>;
@@ -172,8 +194,11 @@ const executionEvents = {
 	},
 	/** Si el envío entró. Cómo va el turno lo dice `turn.state`. */
 	"turn.submitted": { command_id: id, result: effect(nothing) },
-	/** Contesta a `turn.inspect` y a `turn.cancel`. */
-	"turn.state": { command_id: id, result: effect(TurnState) },
+	/**
+	 * Contesta a `turn.inspect` y a `turn.cancel`. `unknown`: no se pudo preguntar, y más tarde quizá sí. `none`: algo
+	 * impidió empezar; nunca dice cómo está el turno.
+	 */
+	"turn.state": { command_id: id, result: effectOr(TurnState, hindrance) },
 	/** Un aviso que nadie pidió. */
 	"turn.changed": { ...turn, state: TurnState },
 	"session.archived": { command_id: id, result: effect(nothing) },
@@ -181,20 +206,21 @@ const executionEvents = {
 
 // ─── machines: inventario y medición ─────────────────────────────────────────────────────────────────────────────
 
+/** Cada dato que la máquina no diga es `null`. */
 export const Measure = object({
 	at_ms: whole,
-	cores: whole,
-	cpu_percent_milli: whole,
-	load_per_core_milli: whole,
+	cores: nullable(whole),
+	cpu_percent_milli: nullable(whole),
+	load_per_core_milli: nullable(whole),
 	cpu_wait_percent_milli: nullable(whole),
-	ram_gb_milli: whole,
-	ram_total_gb_milli: whole,
-	swap_used_gb_milli: whole,
-	swap_total_gb_milli: whole,
-	memory_pressure: flag,
-	disk_gb_milli: whole,
+	ram_gb_milli: nullable(whole),
+	ram_total_gb_milli: nullable(whole),
+	swap_used_gb_milli: nullable(whole),
+	swap_total_gb_milli: nullable(whole),
+	memory_pressure: nullable(flag),
+	disk_gb_milli: nullable(whole),
 	/** Lo que comandos pesados reservaron y todavía no usan. */
-	promised_gb_milli: whole,
+	promised_gb_milli: nullable(whole),
 });
 export type Measure = Infer<typeof Measure>;
 export const Machine = object({
@@ -206,7 +232,10 @@ export const Machine = object({
 	transport: text,
 	access: word("usable", "denied", "offline"),
 	measure: nullable(Measure),
-	/** Todas las sesiones que trabajan ahí, de quien sean. `null`: no se sabe. `[]`: consta que no hay ninguna. */
+	/**
+	 * Todas las sesiones que trabajan ahí, de quien sean. `null`: no se sabe. `[]`: consta que no hay ninguna.
+	 * `attempt: null`: no es de la factory, o no lo sabe.
+	 */
 	occupancy: nullable(list(object({ session: Ref, attempt: nullable(attempt) }))),
 });
 export type Machine = Infer<typeof Machine>;
@@ -332,7 +361,7 @@ const usageEvents = {
 const triggersEvents = {
 	/** El tiempo también es un dato: el núcleo no lee ningún reloj. */
 	"clock.tick": {},
-	"trigger.fired": { trigger: id, fired_for_ms: whole },
+	"trigger.fired": { trigger: id, by: word("schedule", "label", "webhook"), fired_for_ms: whole },
 };
 
 // ─── Sobres ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -376,11 +405,13 @@ export type Event = Infer<typeof Event>;
 
 const commandEnvelope = {
 	v: one,
-	/** Se repite con el mismo hasta que un evento lo cierra. Con otro `command` es un error. */
+	/** Se repite con el mismo hasta que un evento lo cierra. Solo cambian `again` y `host_epoch`. */
 	command_id: id,
+	/** Ya se mandó antes, o pudo haberse mandado. */
+	again: flag,
 	/** Quién manda sobre la carpeta de estado: crece con cada host. */
 	host_epoch: whole,
-	/** Desde ese momento ya no se empieza. */
+	/** Desde ese momento ya no se empieza. No dice que no haya empezado antes. */
 	expires_at_ms: whole,
 	command: Command,
 	ext: optional(extra),
@@ -389,7 +420,7 @@ const eventEnvelope = {
 	v: one,
 	/** Dicho otra vez es el mismo. Con otro `event` es un error, no una corrección. */
 	event_id: id,
-	/** La mayor que el adaptador conoce. */
+	/** La que le dio el host. Cuál es la vigente lo sabe el host, no este campo. */
 	host_epoch: whole,
 	at_ms: whole,
 	event: Event,
