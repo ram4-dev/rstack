@@ -18,12 +18,12 @@ import {
 	type SealedRequest,
 	ToAdapter,
 } from "../protocol.ts";
-import { acceptEvent, acceptRequest, greet, HARMLESS, MAY, maySend, react, wayOut } from "../rules.ts";
+import { acceptEvent, acceptRequest, endsTurn, greet, MAY, maySend, react } from "../rules.ts";
 import { read, type Shape, Unreadable, write } from "../wire.ts";
 
 type Case = {
 	case: string;
-	check: "read" | "greet" | "send" | "command" | "exit" | "event" | "request";
+	check: "read" | "greet" | "send" | "command" | "event" | "ends" | "request";
 	/** Qué se lee, en `read`. */
 	as?: keyof typeof SHAPES;
 	/** Lo que ya se sabe de quien manda. */
@@ -38,7 +38,7 @@ type Case = {
 	gives: unknown;
 };
 const SHAPES = { hello: Hello, to_adapter: ToAdapter, event: EventEnvelope, request: RequestEnvelope, sealed: Sealed };
-const KINDS = { greet: "hello", send: "to_adapter", command: "to_adapter", event: "sealed", request: "sealed" } as const;
+const KINDS = { greet: "hello", send: "to_adapter", command: "to_adapter", event: "sealed", ends: "sealed", request: "sealed" } as const;
 
 const root = new URL("../../protocol/casos/", import.meta.url);
 const files = readdirSync(root).map((file) => ({
@@ -55,10 +55,10 @@ function outcome({ check, given }: Case, message: unknown): unknown {
 			return greet(message as Hello, given);
 		case "send":
 			return maySend(given, message as CommandEnvelope);
-		case "exit":
-			return wayOut(given.command, given.create);
 		case "command":
 			return react(given, message as CommandEnvelope);
+		case "ends":
+			return endsTurn(given, message as SealedEvent);
 		case "event":
 			return acceptEvent(given, message as SealedEvent);
 		case "request":
@@ -73,10 +73,6 @@ for (const { file, lines } of files)
 			it(each.case, () => {
 				// El caso ya está escrito como se escribe un mensaje: comparar textos compara lo que viaja.
 				assert.equal(JSON.stringify(each), text);
-				if (each.check === "exit") {
-					assert.equal(JSON.stringify(outcome(each, undefined)), JSON.stringify(each.gives));
-					return;
-				}
 				const shape = SHAPES[each.check === "read" ? each.as! : KINDS[each.check]] as Shape<unknown>;
 				const line = each.line ?? JSON.stringify(each.message);
 				let message: unknown;
@@ -115,44 +111,24 @@ describe("los casos alcanzan", () => {
 			assert.ok(verdicts.includes("stale_epoch"), port);
 		}
 	});
-	it("cada comando tiene sus casos en cada momento de una entrega, con memoria y sin ella", () => {
-		const moments = [
-			"antes de empezar",
-			"empezado y sin respuesta",
-			"terminado y sin respuesta",
-			"repetido, y la primera vez no llegó",
-			"repetido y vencido",
-			"repetido por un host nuevo",
-			"repetido por un host viejo",
-			"la primera copia llega última, y vencida",
-			"la primera copia llega última, y de un host viejo",
-		];
-		const names = cases.map((each) => each.case);
-		for (const type of types(COMMANDS))
-			for (const moment of moments)
-				for (const who of ["con memoria", "sin memoria"])
-					assert.ok(
-						names.some((name) => name.startsWith(`${type} · ${moment} · ${who}`)),
-						`falta ${type} · ${moment} · ${who}`,
-					);
+	it("cada comando que cambia algo tiene su caso para cada entrega, con memoria y sin ella", () => {
+		const names = new Set(cases.map((each) => each.case));
+		for (const type of EFFECTS)
+			for (const when of ["a tiempo", "vencida", "de un host nuevo", "de un host viejo"])
+				for (const who of ["sin memoria", "con memoria: no empezó", "con memoria: empezó", "con memoria: terminó"])
+					assert.ok(names.has(`${type} · ${when} · ${who}`), `falta ${type} · ${when} · ${who}`);
 	});
-	it("sin memoria, ningún «no pasó nada» de algo que cambia depende del momento", () => {
+	it("de algo que cambia, solo dice «no pasó» quien tiene anotado que no empezó", () => {
 		for (const { case: name, check, given, message, gives } of cases) {
-			const { do: does, why } = gives as { do?: string; why?: string };
-			if (check !== "command" || does !== "none" || !(EFFECTS as readonly string[]).includes(message.command.type)) continue;
-			if (given.record === null) assert.ok(why === "unsupported" || why === "invalid", name);
-			else assert.equal(given.record.is, "never", name);
+			if (check !== "command" || (gives as { do: string }).do !== "none") continue;
+			if ((EFFECTS as readonly string[]).includes(message.command.type)) assert.equal(given.record?.is, "never", name);
 		}
 	});
-	it("de cada comando que cambia algo se sabe cómo salir de un unknown, y el README lo dice", () => {
-		const readme = readFileSync(new URL("../../protocol/README.md", import.meta.url), "utf8");
-		for (const type of EFFECTS) {
-			const row = readme.split("\n").find((line) => line.startsWith("|") && line.includes(`\`${type}\``) && line.includes("→"));
-			assert.ok(row, `falta la salida de ${type}`);
-			const way = wayOut(type, "inert");
-			assert.equal(way.do === "another", HARMLESS.includes(type) || type === "session.create", type);
-			assert.ok(row.includes(way.do === "read" ? `\`${way.with}\`` : "→ Mandar otro"), `${type}: ${row}`);
-		}
+	it("cada motivo de un none tiene uno que se acepta", () => {
+		const told = cases.filter(({ check, gives }) => check === "event" && gives === "ok").map(({ message }) => message.told.event);
+		const whys = new Set(told.map(({ result }) => result?.why));
+		for (const why of ["unsupported", "invalid", "cancelled", "policy", "permission", "capacity", "gone", "moved"])
+			assert.ok(whys.has(why), why);
 	});
 	it("cada fila de quién puede qué tiene uno que puede y uno que no", () => {
 		for (const row of Object.keys(MAY)) {
@@ -167,6 +143,14 @@ describe("los casos alcanzan", () => {
 			assert.ok(verdicts.includes("ok") && verdicts.includes("not_allowed"), row);
 		}
 	});
+});
+
+it("los ejemplos del README se leen, y vuelven iguales", () => {
+	const lines = readFileSync(new URL("../../protocol/README.md", import.meta.url), "utf8").split("\n");
+	const command = lines.find((line) => line.startsWith('{"type":"command"'))!;
+	const event = lines.find((line) => line.startsWith('{"type":"event"'))!;
+	assert.equal(write(ToAdapter, read(ToAdapter, command)), command);
+	assert.equal(write(EventEnvelope, read(EventEnvelope, event)), event);
 });
 
 it("no se escribe algo que del otro lado no se lee", () => {

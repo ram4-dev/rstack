@@ -7,7 +7,7 @@ El núcleo de RStack Factory, en [Blood](https://github.com/anomalyco/blood). Es
 | `protocol.blood` | Las formas de los mensajes |
 | `wire.blood` | Leer y escribir una línea |
 | `rules.blood` | Qué se acepta y de quién |
-| `delivery_tests.blood` | El modelo de las entregas, con cortes y desorden |
+| `delivery_tests.blood` | El modelo de las entregas y la cancelación, con cortes y desorden |
 
 ## Correrlo
 

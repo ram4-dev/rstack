@@ -22,44 +22,55 @@ priv fn plain<W: std.Json>(word: W) -> str {
     quoted[1..quoted.len() - 1].clone()
 }
 
-/// Los hechos de un puerto que son sí o no. `None`: no los sabe.
-@derive(Copy)
-priv struct Promises { priv remembers: bool = false, priv shared_epoch: bool = false }
+/// Si repetir ese comando con el mismo `command_id` no hace nada de más. Con los otros es inofensivo.
+pub fn CommandName.repeatable(name: CommandName, create: Create, submit_idempotent: bool) -> bool {
+    match name {
+        .SessionCreate => create != .StartsWork,
+        .TurnSubmit => submit_idempotent,
+        _ => true,
+    }
+}
 
-priv fn offer<C: std.Json, F: std.Json>(mut has: Vec<str>, name: PortName, port: Option<Port<C, F>>, promises: Option<Promises>) {
+priv fn offer<C: std.Json, F: std.Json>(mut has: Vec<str>, name: PortName, port: Option<Port<C, F>>, told: Vec<str>) {
     let .Some(p) = port else { return }
     let speaks = name.version()
     if p.major != speaks.0 || p.minor > speaks.1 { return }
     has.push(name.word())
-    if promises is .Some(facts) {
-        has.push("${name.word()}:facts")
-        if facts.remembers { has.push("${name.word()}:remembers") }
-        if facts.shared_epoch { has.push("${name.word()}:shared_epoch") }
-    }
+    for each in told { has.push("${name.word()}:${each}") }
     for each in p.capabilities { has.push("${name.word()}:${plain(each)}") }
 }
-priv fn promised<C>(port: Option<Port<C, Option<Facts>>>) -> Option<Promises> {
-    let .Some(p) = port else { return .None }
-    let .Some(f) = p.facts else { return .None }
-    .Some(Promises { remembers: f.remembers, shared_epoch: f.shared_epoch })
+priv fn Facts.told(f: Facts) -> Vec<str> {
+    let told: Vec<str> = ["facts"]
+    if f.remembers { told.push("remembers") }
+    if f.shared_epoch { told.push("shared_epoch") }
+    told
+}
+priv fn told_of<C>(port: Option<Port<C, Option<Facts>>>) -> Vec<str> {
+    let .Some(p) = port else { return [] }
+    let .Some(f) = p.facts else { return [] }
+    f.told()
 }
 
 /// Lo que un adaptador ofrece y acá se habla: `execution/1`, `execution/1:continue`. Un puerto con otra versión mayor,
-/// o con una menor más nueva que la de acá, no cuenta.
+/// o con una menor más nueva que la de acá, no cuenta. `execution/1:repeats`: ahí todo comando se puede repetir.
 pub fn Hello.offers(h: Hello) -> Vec<str> {
     let .Hello { ports, .. } = h
     let has: Vec<str> = []
-    let execution: Option<Promises> = match ports.execution {
-        .Some(p) => match p.facts { .Some(f) => .Some(Promises { remembers: f.remembers, shared_epoch: f.shared_epoch }), .None => .None },
-        .None => .None,
+    let execution: Vec<str> = []
+    if ports.execution is .Some(p) && p.facts is .Some(f) {
+        execution = Facts { remembers: f.remembers, shared_epoch: f.shared_epoch }.told()
+        if CommandName.SessionCreate.repeatable(f.create, f.submit_idempotent) && CommandName.TurnSubmit.repeatable(f.create, f.submit_idempotent) {
+            execution.push("repeats")
+        }
     }
+    let known: Vec<str> = ["facts"]
     offer(mut has, .Execution, ports.execution, execution)
-    offer(mut has, .Machines, ports.machines, .Some(Promises {}))
-    offer(mut has, .Scm, ports.scm, promised(ports.scm))
-    offer(mut has, .Checks, ports.checks, promised(ports.checks))
-    offer(mut has, .Human, ports.human, promised(ports.human))
-    offer(mut has, .Usage, ports.usage, .Some(Promises {}))
-    offer(mut has, .Triggers, ports.triggers, .Some(Promises {}))
+    offer(mut has, .Machines, ports.machines, known)
+    offer(mut has, .Scm, ports.scm, told_of(ports.scm))
+    offer(mut has, .Checks, ports.checks, told_of(ports.checks))
+    offer(mut has, .Human, ports.human, told_of(ports.human))
+    offer(mut has, .Usage, ports.usage, known)
+    offer(mut has, .Triggers, ports.triggers, known)
     has
 }
 
@@ -88,6 +99,8 @@ pub fn greet(hello: Hello, terms: Terms) -> ToAdapter {
     // Sin la época donde la vean todos, un host viejo sigue mandando.
     let changes: [PortName; 4] = [.Execution, .Scm, .Checks, .Human]
     if terms.real { for i in 0..4 { if has.contains(changes[i].word()) { all.push("${changes[i].word()}:shared_epoch") } } }
+    // De un `unknown` se sale repitiendo: si no se puede, queda para una persona.
+    if terms.real && has.contains("execution/1") { all.push("execution/1:repeats") }
     let missing: Vec<Id> = []
     for need in all {
         let id = Id { text: need.clone() }
@@ -106,7 +119,7 @@ pub fn Command.needs_of(c: Command) -> Vec<str> {
         .SessionArchive { .. } => ["execution/1", "execution/1:archive"],
         .MachinesObserve { .. } => ["machines/1"],
         .IssueRead { .. } | .ChangeRead { .. } => ["scm/1"],
-        .IssueComment { .. } | .CommentRead { .. } => ["scm/1", "scm/1:comment"],
+        .IssueComment { .. } => ["scm/1", "scm/1:comment"],
         .IssueLabel { .. } => ["scm/1", "scm/1:label"],
         .ChangeReady { .. } => ["scm/1", "scm/1:ready"],
         .BranchRead { .. } => ["scm/1", "scm/1:rules"],
@@ -131,36 +144,30 @@ priv fn Command.names_only(c: Command, adapter: str) -> bool {
     }
 }
 
-/// El nombre de un comando que cambia algo. `None`: solo mira.
-priv fn Command.effect(c: Command) -> Option<EffectName> {
+/// Cómo se llama.
+pub fn Command.name(c: Command) -> CommandName {
     match c {
-        .SessionCreate { .. } => .Some(.SessionCreate),
-        .TurnSubmit { .. } => .Some(.TurnSubmit),
-        .TurnCancel { .. } => .Some(.TurnCancel),
-        .SessionArchive { .. } => .Some(.SessionArchive),
-        .IssueComment { .. } => .Some(.IssueComment),
-        .IssueLabel { .. } => .Some(.IssueLabel),
-        .ChangeReady { .. } => .Some(.ChangeReady),
-        .CheckPublish { .. } => .Some(.CheckPublish),
-        .HumanAsk { .. } => .Some(.HumanAsk),
-        .HumanNotify { .. } => .Some(.HumanNotify),
-        .HumanWithdraw { .. } => .Some(.HumanWithdraw),
-        .TurnInspect { .. } | .MachinesObserve { .. } | .IssueRead { .. } | .CommentRead { .. } | .ChangeRead { .. } | .BranchRead { .. } => .None,
+        .SessionCreate { .. } => .SessionCreate,
+        .TurnSubmit { .. } => .TurnSubmit,
+        .TurnInspect { .. } => .TurnInspect,
+        .TurnCancel { .. } => .TurnCancel,
+        .SessionArchive { .. } => .SessionArchive,
+        .MachinesObserve { .. } => .MachinesObserve,
+        .IssueRead { .. } => .IssueRead,
+        .IssueComment { .. } => .IssueComment,
+        .IssueLabel { .. } => .IssueLabel,
+        .ChangeRead { .. } => .ChangeRead,
+        .ChangeReady { .. } => .ChangeReady,
+        .BranchRead { .. } => .BranchRead,
+        .CheckPublish { .. } => .CheckPublish,
+        .HumanAsk { .. } => .HumanAsk,
+        .HumanNotify { .. } => .HumanNotify,
+        .HumanWithdraw { .. } => .HumanWithdraw,
     }
 }
 
-/// Lo que no puede cambiar de un comando al repetirlo, resumido.
-pub fn fingerprint(expires_at_ms: u64, command: Command) -> str {
-    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$expires_at_ms ${std.json.encode(command)}")))
-}
-
-/// Los que se pueden hacer dos veces sin daño: a lo sumo, un aviso repetido.
-pub fn EffectName.harmless(name: EffectName) -> bool {
-    match name {
-        .SessionArchive | .HumanAsk | .HumanNotify | .HumanWithdraw => true,
-        .SessionCreate | .TurnSubmit | .TurnCancel | .IssueComment | .IssueLabel | .ChangeReady | .CheckPublish => false,
-    }
-}
+/// El contenido de un comando, resumido: con el mismo `command_id` no puede cambiar.
+pub fn fingerprint(command: Command) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(std.json.encode(command)))) }
 
 /// Lo que un adaptador anotó de un comando. `sha256`: el `fingerprint` de lo que anotó.
 @derive(Eq, Hash, Show, std.Json)
@@ -177,81 +184,61 @@ pub struct Receiver {
     pub epoch: u64,
     pub now_ms: u64,
     /// De sus hechos.
-    pub idempotent: Vec<EffectName>,
-    /// Lo que anotó de este `command_id`. `None`: no lleva registro.
+    pub create: Create,
+    pub submit_idempotent: bool,
+    /// Lo que anotó de este `command_id`. `None`: no tiene memoria.
     pub record: Option<Record>,
+    /// En un envío: anotó que ya no entra, porque se canceló el turno o porque contestó `absent`.
+    pub cancelled: bool,
 }
 
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Reaction {
-    /// Hacerlo, y contestar con lo que dé. Si ya había empezado antes, o no se sabe, un fallo no prueba nada: `unknown`.
+    /// Hacerlo, y contestar con lo que dé. `none` solo si es la primera vez, y con memoria; si no, `unknown`.
     Start {},
     /// Contestar otra vez el resultado anotado.
     Repeat {},
-    /// Empezó y no se sabe cómo salió: buscarlo, sin volver a hacerlo. Si no aparece, `unknown`.
+    /// Buscar cómo salió, sin volver a hacerlo. Si no aparece, `unknown`.
     Look {},
     /// Contestar `unknown`, sin hacer nada.
     Unknown {},
-    /// Contestar `none`, y anotarlo como terminado: dicho eso, ese comando no empieza nunca más.
-    None { why: Hindrance },
+    /// Contestar `none` y, si cambia algo, anotarlo como terminado: ese comando no empieza nunca más.
+    None { why: Refusal },
     /// Ya se le mandó otra cosa con ese `command_id`. Es un error de quien manda: contestar `unknown` y avisar.
     Conflict {},
 }
 
-/// Por qué no se puede hacer, mirando solo el comando: hoy, antes y después da lo mismo.
-priv fn Receiver.lasting(me: Receiver, command: Command) -> Option<Hindrance> {
-    for need in command.needs_of() { if !me.offers.contains(need) { return .Some(.Unsupported) } }
-    if command.names_only(me.adapter) { .None } else { .Some(.Invalid) }
-}
-/// Por qué no se puede empezar en este momento. No dice nada de lo que pasó antes.
-priv fn Receiver.passing(me: Receiver, host_epoch: u64, expires_at_ms: u64) -> Option<Hindrance> {
-    if host_epoch < me.epoch { return .Some(.StaleEpoch) }
-    if me.now_ms >= expires_at_ms { .Some(.Expired) } else { .None }
+/// Por qué ese adaptador no puede hacerlo nunca, mirando solo el comando.
+priv fn Command.never(c: Command, adapter: str, offers: Vec<str>) -> Option<Refusal> {
+    for need in c.needs_of() { if !offers.contains(need) { return .Some(.Unsupported) } }
+    if c.names_only(adapter) { .None } else { .Some(.Invalid) }
 }
 
 /// Qué hace un adaptador con un comando. Mira y anota en un solo paso, justo antes de empezar, y de a uno por
 /// `command_id`. Los mensajes pueden llegar repetidos y en cualquier orden. `None`: no era un comando.
 pub fn react(me: Receiver, message: ToAdapter) -> Option<Reaction> {
-    let .Command { again, host_epoch, expires_at_ms, command, .. } = message else { return .None }
-    let never = me.lasting(command)
-    let why = if never.is_some() { never } else { me.passing(host_epoch, expires_at_ms) }
-    let first: Reaction = match why { .Some(w) => .None { why: w }, .None => .Start {} }
-    // Mirar no cambia nada: «no pasó nada» es verdad aunque se haya mirado antes.
-    let .Some(name) = command.effect() else { return .Some(first) }
-    let safe = why.is_none() && (name.harmless() || me.idempotent.contains(name))
+    let .Command { host_epoch, expires_at_ms, command, .. } = message else { return .None }
+    let never = command.never(me.adapter, me.offers)
+    // Una entrega vieja no se empieza. No dice nada de lo que pasó con las otras.
+    let old = host_epoch < me.epoch || me.now_ms >= expires_at_ms
+    let first: Reaction = if never is .Some(why) { .None { why } }
+        else if old { .Unknown {} }
+        else if me.cancelled && command is .TurnSubmit { .. } { .None { why: .Cancelled } }
+        else { .Start {} }
+    let name = command.name()
+    if !name.is_effect() { return .Some(first) }
+    let able = never.is_none() && !old
     .Some(match me.record {
-        .None => {
-            if never is .Some(w) { return .Some(.None { why: w }) }
-            // `again: false` no prueba que sea el primero en llegar: solo que vale la pena empezar.
-            if safe || (why.is_none() && !again) { .Start {} } else { .Unknown {} }
-        },
         .Some(.Never {}) => first,
-        .Some(.Started { sha256 }) => if sha256 != fingerprint(expires_at_ms, command) { .Conflict {} } else if safe { .Start {} } else { .Look {} },
-        .Some(.Finished { sha256 }) => if sha256 != fingerprint(expires_at_ms, command) { .Conflict {} } else { .Repeat {} },
+        .None => if able { .Start {} } else { .Unknown {} },
+        .Some(.Started { sha256 }) => {
+            if sha256 != fingerprint(command) { return .Some(.Conflict {}) }
+            if !able { return .Some(.Unknown {}) }
+            if name.repeatable(me.create, me.submit_idempotent) && !me.cancelled { .Start {} } else { .Look {} }
+        },
+        .Some(.Finished { sha256 }) => if sha256 != fingerprint(command) { .Conflict {} } else { .Repeat {} },
     })
-}
-
-/// Cómo se sale de un `unknown`, una vez vencido el comando. Antes, se repite el mismo.
-@derive(Copy, Eq, Hash, Show, std.Json)
-@std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
-pub enum WayOut {
-    /// Mirar qué pasó.
-    Read { with: CommandName },
-    /// Mandar otro igual.
-    Another {},
-    /// No hay forma de averiguarlo.
-    Person {},
-}
-pub fn way_out(name: EffectName, create: Create) -> WayOut {
-    match name {
-        .SessionCreate => if create == .Inert { .Another {} } else { .Person {} },
-        .TurnSubmit | .TurnCancel => .Read { with: .TurnInspect },
-        .IssueComment => .Read { with: .CommentRead },
-        .IssueLabel => .Read { with: .IssueRead },
-        .ChangeReady | .CheckPublish => .Read { with: .ChangeRead },
-        .SessionArchive | .HumanAsk | .HumanNotify | .HumanWithdraw => .Another {},
-    }
 }
 
 @derive(Eq, Hash, Show, std.Json)
@@ -277,31 +264,29 @@ pub struct Sent {
     pub command: CommandName,
     /// Su `fingerprint`.
     pub sha256: str,
-    /// Ya se mandó, o pudo haberse mandado.
-    pub told: bool,
     /// Lo que ya contestó. Un `unknown` no se anota: no cierra nada.
     pub result: Option<Outcome>,
-    /// Se retiró, o se mandó otro en su lugar.
-    pub replaced: bool,
+    /// Ya no se espera: se retiró, o se canceló la orden.
+    pub dropped: bool,
     pub question: Option<Question>,
 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-pub struct Noted { pub adapter: Id, pub sent: Vec<Sent> }
+pub struct Noted { pub adapter: Id, pub offers: Vec<str>, pub sent: Vec<Sent> }
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
-pub enum MaySend { Ok, Unnoted, Conflict, Closed, NotAgain }
+pub enum MaySend { Ok, Unnoted, Conflict, Closed, Unsupported, Invalid }
 
-/// Lo que mira el host antes de mandar un comando. Lo que no da `Ok` no sale.
+/// Lo que mira el host antes de mandar un comando, la primera vez y cada vez que lo repite. Lo que no da `Ok` no sale.
 pub fn may_send(noted: Noted, message: ToAdapter) -> MaySend {
-    let .Command { command_id, again, expires_at_ms, command, .. } = message else { return .Unnoted }
-    // Si se corta entre mandar y anotar, el que sigue lo manda como nuevo, o con ese id manda otra cosa.
+    let .Command { command_id, command, .. } = message else { return .Unnoted }
+    // Si se corta entre mandar y anotar, el que sigue no sabe que salió: puede usar otro id, y se hace dos veces.
     let .Some(at) = noted.sent.find_index { each => each.command_id == command_id } else { return .Unnoted }
     let sent = noted.sent[at]
-    if sent.adapter != noted.adapter || sent.sha256 != fingerprint(expires_at_ms, command) { return .Conflict }
-    if sent.replaced || sent.result.is_some() { return .Closed }
-    if sent.told && !again { .NotAgain } else { .Ok }
+    if sent.adapter != noted.adapter || sent.sha256 != fingerprint(command) { return .Conflict }
+    if sent.dropped || sent.result.is_some() { return .Closed }
+    match command.never(noted.adapter.text, noted.offers) { .None => .Ok, .Some(.Unsupported) => .Unsupported, .Some(_) => .Invalid }
 }
 
 /// Quién puede cada pedido. Un intento de la factory no puede ninguno.
@@ -326,13 +311,11 @@ priv fn QuestionKind.only_person(k: QuestionKind) -> bool { !k.may(.Agent) && !k
 @std.Json(rename_all: "snake_case")
 pub enum Verdict {
     Ok,
-    /// Una sesión que creó un comando que ya no se espera, y que no es la de ningún intento: hay que limpiarla.
+    /// Una sesión de más: el comando ya se contestó con otra, o ya no se espera. Hay que limpiarla.
     Lost,
     /// Contesta un comando que ya no se espera, o repite lo que ya dijo.
     Late,
-    /// Había dicho `none` y pasó: vale este. Hay que avisar, porque ese adaptador mintió.
-    Overrides,
-    /// Dice `none` y ya había dicho que pasó: vale lo anterior. Hay que avisar, porque ese adaptador mintió.
+    /// Un `done` y un `none` del mismo comando. Vale el `done`, y hay que avisar: ese adaptador mintió.
     Contradicts,
     /// No ofreció ese puerto, o la config no se lo permite.
     WrongPort,
@@ -361,7 +344,7 @@ pub fn Event.port(e: Event) -> PortName {
     match e {
         .SessionCreated { .. } | .TurnSubmitted { .. } | .TurnStateSeen { .. } | .TurnChanged { .. } | .SessionArchived { .. } => .Execution,
         .MachinesObserved { .. } => .Machines,
-        .IssueSeen { .. } | .CommentSeen { .. } | .ChangeSeen { .. } | .BranchSeen { .. } | .ScmDone { .. } => .Scm,
+        .IssueSeen { .. } | .ChangeSeen { .. } | .BranchSeen { .. } | .ScmDone { .. } => .Scm,
         .CheckPublished { .. } => .Checks,
         .HumanDone { .. } | .HumanAnswered { .. } => .Human,
         .LimitsSeen { .. } => .Usage,
@@ -382,7 +365,6 @@ priv fn Event.answer(e: Event) -> Option<Answer> {
         .IssueSeen { .. } => [.IssueRead],
         .ChangeSeen { .. } => [.ChangeRead],
         .BranchSeen { .. } => [.BranchRead],
-        .CommentSeen { .. } => [.CommentRead],
         .ScmDone { .. } => [.IssueComment, .IssueLabel, .ChangeReady],
         .CheckPublished { .. } => [.CheckPublish],
         .HumanDone { .. } => [.HumanAsk, .HumanNotify, .HumanWithdraw],
@@ -392,7 +374,7 @@ priv fn Event.answer(e: Event) -> Option<Answer> {
     match e {
         .SessionCreated { command_id, .. } | .TurnSubmitted { command_id, .. } | .TurnStateSeen { command_id, .. }
         | .SessionArchived { command_id, .. } | .MachinesObserved { command_id, .. } | .IssueSeen { command_id, .. }
-        | .ChangeSeen { command_id, .. } | .BranchSeen { command_id, .. } | .CommentSeen { command_id, .. } | .ScmDone { command_id, .. }
+        | .ChangeSeen { command_id, .. } | .BranchSeen { command_id, .. } | .ScmDone { command_id, .. }
         | .CheckPublished { command_id, .. } | .HumanDone { command_id, .. } | .HumanAnswered { command_id, .. } =>
             .Some(Answer { command_id: command_id.clone(), to: move to }),
         .TurnChanged { .. } | .LimitsSeen { .. } | .ClockTick {} | .TriggerFired { .. } => .None,
@@ -435,6 +417,11 @@ priv fn Event.claims_more(e: Event, has: Vec<str>) -> bool {
     }
 }
 priv fn TurnState.claims_more(s: TurnState, has: Vec<str>) -> bool {
+    let others: Option<u64> = match s {
+        .Answered { foreign_inputs, .. } | .Failed { foreign_inputs, .. } | .Cancelled { foreign_inputs, .. } => foreign_inputs,
+        _ => .None,
+    }
+    if others.is_some() && !has.contains("execution/1:foreign_inputs") { return true }
     match s {
         .Failed { basis, .. } => basis == .Typed && !has.contains("execution/1:typed_failures"),
         .Answered { usage: .Some(usage), .. } =>
@@ -479,26 +466,15 @@ priv fn Event.outcome(e: Event) -> Option<Outcome> {
         _ => .None,
     }
 }
-/// Si es un `none` por algo del momento: sin memoria no prueba nada. Los que valen siempre son `Unsupported` e `Invalid`.
-priv fn Event.passing_none(e: Event) -> bool {
-    match e {
-        .SessionCreated { result: .None { why, .. }, .. } | .TurnSubmitted { result: .None { why, .. }, .. } | .SessionArchived { result: .None { why, .. }, .. }
-        | .ScmDone { result: .None { why, .. }, .. } | .CheckPublished { result: .None { why, .. }, .. } | .HumanDone { result: .None { why, .. }, .. } =>
-            why != .Unsupported && why != .Invalid,
-        .TurnStateSeen { result: .None { why, .. }, .. } => why != .Unsupported && why != .Invalid,
-        _ => false,
-    }
-}
 priv fn CommandName.is_effect(name: CommandName) -> bool {
     match name {
-        .TurnInspect | .MachinesObserve | .IssueRead | .CommentRead | .ChangeRead | .BranchRead => false,
+        .TurnInspect | .MachinesObserve | .IssueRead | .ChangeRead | .BranchRead => false,
         .SessionCreate | .TurnSubmit | .TurnCancel | .SessionArchive | .IssueComment | .IssueLabel | .ChangeReady
         | .CheckPublish | .HumanAsk | .HumanNotify | .HumanWithdraw => true,
     }
 }
 
-/// Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. Lo que no da `Ok` u `Overrides` no cambia
-/// una orden.
+/// Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento.
 pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
     let .Event { adapter, told: .Event { host_epoch, event, .. }, .. } = sealed else { return .Unasked }
     let has = permitted(known.offers, known.allowed)
@@ -520,31 +496,26 @@ pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
     if event is .HumanAnswered { question_id, option, by, .. } {
         let .Some(question) = sent.question else { return .Unasked }
         if question.question_id != question_id { return .Unasked }
-        // Si se preguntó otra vez con otro comando, sigue siendo la misma pregunta.
-        let open = false
-        for each in known.sent {
-            if each.adapter == adapter && !each.replaced && each.question is .Some(q) && q.question_id == question_id && !q.answered { open = true }
-        }
-        if !open { return .Late }
+        if sent.dropped || question.answered { return .Late }
         if question.kind.only_person() && !has.contains("human/1:grant") { return .Undeclared }
         if !question.kind.may(by.kind) { return .NotAllowed }
         if option is .Some(picked) && !question.options.contains(picked) { return .NotAnOption }
         return .Ok
     }
     let outcome = event.outcome()
-    let changes = sent.command.is_effect()
-    if changes && event.passing_none() && !has.contains("${event.port().word()}:remembers") { return .Undeclared }
-    if changes && outcome == .Some(.None) && sent.result == .Some(.Done) { return .Contradicts }
+    if sent.command.is_effect() {
+        // Sin memoria no puede saber que no pasó.
+        if outcome == .Some(.None) && !has.contains("${event.port().word()}:remembers") { return .Undeclared }
+        if outcome.is_some() && sent.result.is_some() && outcome != sent.result { return .Contradicts }
+    }
     // No frenarse contesta a un pedido de frenar: sin él, el turno está corriendo.
     if event is .TurnStateSeen { result: .Done { value: .Shared { .. } }, .. } && sent.command != .TurnCancel { return .Unasked }
-    let closed = sent.replaced || sent.result.is_some()
+    let closed = sent.dropped || sent.result.is_some()
     if event is .SessionCreated { result: .Done { value }, .. } {
         // Una que ya se aceptó no está perdida, y limpiarla frenaría trabajo.
         if known.session(value.session).is_some() { return if closed { .Late } else { .WrongSession } }
-        if sent.result == .Some(.None) { return .Overrides }
         return if closed { .Lost } else { .Ok }
     }
-    if changes && outcome == .Some(.Done) && sent.result == .Some(.None) { return .Overrides }
     if closed { return .Late }
     if event is .MachinesObserved { result: .Done { value }, .. } {
         for machine in value.machines {
@@ -556,4 +527,25 @@ pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
         }
     }
     .Ok
+}
+
+/// Si con ese evento el turno ya no corre ni puede correr. Recién ahí la máquina queda libre: que la orden se haya
+/// cancelado no la libera.
+pub fn ends_turn(known: Known, sealed: Sealed) -> bool {
+    if accept_event(known, sealed) != .Ok { return false }
+    let .Event { told: .Event { event, .. }, .. } = sealed else { return false }
+    match event {
+        .SessionArchived { result: .Done { .. }, .. } => true,
+        .TurnChanged { state, .. } => state.ends(known),
+        .TurnStateSeen { result: .Done { value }, .. } => value.ends(known),
+        _ => false,
+    }
+}
+priv fn TurnState.ends(s: TurnState, known: Known) -> bool {
+    match s {
+        .Answered { .. } | .Failed { .. } | .Cancelled { .. } => true,
+        // Sin memoria, que el envío no esté no dice que no vaya a entrar.
+        .Absent {} => known.offers.contains("execution/1:remembers"),
+        .Queued {} | .Running {} | .Shared { .. } | .Unreachable { .. } => false,
+    }
 }

@@ -3,10 +3,6 @@ namespace factory
 
 priv const CASES: str = "../protocol/casos"
 
-@derive(Copy, std.Json)
-@std.Json(deny_unknown_fields)
-priv struct Stuck { priv command: EffectName, priv create: Create }
-
 /// La línea como la escribe quien la leyó. Cada una es la misma que entró, o la de `writes`.
 priv fn again(kind: str, line: str) -> str fails { Unreadable } {
     match kind {
@@ -28,6 +24,7 @@ priv fn given_of(case: std.json.Cursor, line: str) -> str fails { std.json.Bad, 
         },
         "command" => std.json.encode(react(case.field("given")?.decode<Receiver>()?, read<ToAdapter>(line)?)),
         "send" => std.json.encode(may_send(case.field("given")?.decode<Noted>()?, read<ToAdapter>(line)?)),
+        "ends" => std.json.encode(ends_turn(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
         "event" => std.json.encode(accept_event(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
         "request" => std.json.encode(accept_request(read<Sealed>(line)?)),
         other => "no hay una prueba $other",
@@ -69,12 +66,6 @@ priv fn wrong(text: str) -> Option<str> fails { std.json.Bad, std.Malformed } {
     let bytes = std.bytes.of_str(text)
     let case = std.json.Cursor.new(bytes.view_of())
     let name = case.field("case")?.as_str()?
-    if case.field("check")?.as_str()? == "exit" {
-        let given = case.field("given")?.decode<Stuck>()?
-        let way = std.json.encode(way_out(given.command, given.create))
-        let expected = std.text.from_utf8_slice(case.field("gives")?.raw()?)?
-        return if way == expected { .None } else { .Some("$name: dio $way") }
-    }
     let line = match case.opt_str("line")? {
         .Some(said) => said.clone(),
         .None => std.text.from_utf8_slice(case.field("message")?.raw()?)?,

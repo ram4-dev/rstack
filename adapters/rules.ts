@@ -6,12 +6,11 @@ import {
 	type Actor,
 	Command,
 	type CommandEnvelope,
-	type EffectName,
 	EFFECTS,
 	EVENTS,
 	type Event,
 	type Hello,
-	type Hindrance,
+	type ExecutionFacts,
 	type Refusal,
 	PORTS,
 	type PortName,
@@ -25,20 +24,27 @@ import {
 
 const PORT_NAMES = Object.keys(PORTS) as PortName[];
 
+/** Si repetir ese comando con el mismo `command_id` no hace nada de más. Con los otros es inofensivo. */
+const repeatable = (type: Command["type"], facts: Pick<ExecutionFacts, "create" | "submit_idempotent">) =>
+	type === "session.create" ? facts.create !== "starts_work" : type === "turn.submit" ? facts.submit_idempotent : true;
+
 /**
  * Lo que un adaptador ofrece y acá se habla: `execution/1`, `execution/1:continue`. Un puerto con otra versión mayor, o
- * con una menor más nueva que la de acá, no cuenta.
+ * con una menor más nueva que la de acá, no cuenta. `execution/1:repeats`: ahí todo comando se puede repetir.
  */
 export function offers(hello: Hello): string[] {
 	return PORT_NAMES.flatMap((name) => {
 		const port = hello.ports[name];
 		const { major, minor } = PORTS[name];
 		if (port === undefined || port.major !== major || port.minor > minor) return [];
-		const word = `${name}/${major}`;
-		// Los que son sí o no, si son sí.
-		const promised = Object.entries(port.facts ?? {}).flatMap(([fact, is]) => (is === true ? [fact] : []));
-		const facts = port.facts === null ? [] : ["facts", ...promised];
-		return [word, ...facts.map((each) => `${word}:${each}`), ...port.capabilities.map((each) => `${word}:${each}`)];
+		const { facts } = port;
+		const told: string[] = facts === null ? [] : ["facts"];
+		if (facts !== null && "remembers" in facts) {
+			if (facts.remembers) told.push("remembers");
+			if (facts.shared_epoch) told.push("shared_epoch");
+			if ("create" in facts && repeatable("session.create", facts) && repeatable("turn.submit", facts)) told.push("repeats");
+		}
+		return [`${name}/${major}`, ...[...told, ...port.capabilities].map((each) => `${name}/${major}:${each}`)];
 	});
 }
 
@@ -61,6 +67,8 @@ export function greet(
 	const facts = ports.map((word) => `${word}:facts`);
 	// Sin la época donde la vean todos, un host viejo sigue mandando.
 	const guards = real ? ports.filter((word) => CHANGES.includes(word)).map((word) => `${word}:shared_epoch`) : [];
+	// De un `unknown` se sale repitiendo: si no se puede, queda para una persona.
+	if (real && has.includes("execution/1")) guards.push("execution/1:repeats");
 	const missing = [...new Set([...needs, ...facts, ...guards])].filter((need) => !has.includes(need));
 	return missing.length === 0 ? { type: "welcome", v: 1, host_epoch } : { type: "refused", v: 1, missing };
 }
@@ -83,7 +91,6 @@ export function needsOf(command: Command): string[] {
 		case "change.read":
 			return ["scm/1"];
 		case "issue.comment":
-		case "comment.read":
 			return ["scm/1", "scm/1:comment"];
 		case "issue.label":
 			return ["scm/1", "scm/1:label"];
@@ -105,13 +112,18 @@ export function needsOf(command: Command): string[] {
 	}
 }
 
-/** Lo que no puede cambiar de un comando al repetirlo, resumido. */
-export const fingerprint = ({ expires_at_ms, command }: CommandEnvelope): string =>
-	createHash("sha256").update(`${expires_at_ms} ${JSON.stringify(Command(command, ""))}`).digest("hex");
+/** El contenido de un comando, resumido: con el mismo `command_id` no puede cambiar. */
+export const fingerprint = (command: Command): string =>
+	createHash("sha256").update(JSON.stringify(Command(command, ""))).digest("hex");
 
-const isEffect = (type: Command["type"]): type is EffectName => (EFFECTS as readonly string[]).includes(type);
-/** Los que se pueden hacer dos veces sin daño: a lo sumo, un aviso repetido. */
-export const HARMLESS: readonly Command["type"][] = ["session.archive", "human.ask", "human.notify", "human.withdraw"];
+const isEffect = (type: Command["type"]) => (EFFECTS as readonly string[]).includes(type);
+
+/** Por qué ese adaptador no puede hacerlo nunca, mirando solo el comando. */
+function never(self: { adapter: string; offers: readonly string[] }, command: Command): "unsupported" | "invalid" | null {
+	if (!needsOf(command).every((need) => self.offers.includes(need))) return "unsupported";
+	const ref = "session" in command ? command.session : "machine" in command ? command.machine : null;
+	return ref !== null && ref.adapter !== self.adapter ? "invalid" : null;
+}
 
 /** Un adaptador, ante un comando que le llega. */
 export type Receiver = {
@@ -121,86 +133,46 @@ export type Receiver = {
 	epoch: number;
 	now_ms: number;
 	/** De sus hechos. */
-	idempotent: readonly Command["type"][];
-	/** Lo que anotó de este `command_id`. `null`: no lleva registro. `sha256`: el `fingerprint` de lo que anotó. */
+	create: ExecutionFacts["create"];
+	submit_idempotent: boolean;
+	/** Lo que anotó de este `command_id`. `null`: no tiene memoria. `sha256`: el `fingerprint` de lo que anotó. */
 	record: { is: "never" } | { is: "started" | "finished"; sha256: string } | null;
+	/** En un envío: anotó que ya no entra, porque se canceló el turno o porque contestó `absent`. */
+	cancelled: boolean;
 };
 export type Reaction =
-	/**
-	 * Hacerlo, y contestar con lo que dé. Si ya había empezado antes, o no se sabe, un fallo no prueba nada: `unknown`.
-	 */
+	/** Hacerlo, y contestar con lo que dé. `none` solo si es la primera vez, y con memoria; si no, `unknown`. */
 	| { do: "start" }
 	/** Contestar otra vez el resultado anotado. */
 	| { do: "repeat" }
-	/** Empezó y no se sabe cómo salió: buscarlo, sin volver a hacerlo. Si no aparece, `unknown`. */
+	/** Buscar cómo salió, sin volver a hacerlo. Si no aparece, `unknown`. */
 	| { do: "look" }
 	/** Contestar `unknown`, sin hacer nada. */
 	| { do: "unknown" }
-	/** Contestar `none`, y anotarlo como terminado: dicho eso, ese comando no empieza nunca más. */
-	| { do: "none"; why: Hindrance }
+	/** Contestar `none` y, si cambia algo, anotarlo como terminado: ese comando no empieza nunca más. */
+	| { do: "none"; why: Refusal }
 	/** Ya se le mandó otra cosa con ese `command_id`. Es un error de quien manda: contestar `unknown` y avisar. */
 	| { do: "conflict" };
-
-/** Por qué no se puede hacer, mirando solo el comando: hoy, antes y después da lo mismo. */
-function lasting(self: Receiver, command: Command): Hindrance | null {
-	if (!needsOf(command).every((need) => self.offers.includes(need))) return "unsupported";
-	const ref = "session" in command ? command.session : "machine" in command ? command.machine : null;
-	return ref !== null && ref.adapter !== self.adapter ? "invalid" : null;
-}
-/** Por qué no se puede empezar en este momento. No dice nada de lo que pasó antes. */
-function passing(self: Receiver, { host_epoch, expires_at_ms }: CommandEnvelope): Hindrance | null {
-	if (host_epoch < self.epoch) return "stale_epoch";
-	return self.now_ms >= expires_at_ms ? "expired" : null;
-}
 
 /**
  * Qué hace un adaptador con un comando. Mira y anota en un solo paso, justo antes de empezar, y de a uno por
  * `command_id`. Los mensajes pueden llegar repetidos y en cualquier orden.
  */
-export function react(self: Receiver, envelope: CommandEnvelope): Reaction {
-	const { type } = envelope.command;
-	const never = lasting(self, envelope.command);
-	const why = never ?? passing(self, envelope);
-	// Mirar no cambia nada: «no pasó nada» es verdad aunque se haya mirado antes.
-	if (!isEffect(type)) return why === null ? { do: "start" } : { do: "none", why };
+export function react(self: Receiver, { host_epoch, expires_at_ms, command }: CommandEnvelope): Reaction {
+	const why = never(self, command);
+	// Una entrega vieja no se empieza. No dice nada de lo que pasó con las otras.
+	const old = host_epoch < self.epoch || self.now_ms >= expires_at_ms;
 	const { record } = self;
-	const safe = why === null && (HARMLESS.includes(type) || self.idempotent.includes(type));
-	if (record === null) {
-		if (never !== null) return { do: "none", why: never };
-		// `again: false` no prueba que sea el primero en llegar: solo que vale la pena empezar.
-		return safe || (why === null && !envelope.again) ? { do: "start" } : { do: "unknown" };
+	if (!isEffect(command.type) || record?.is === "never") {
+		if (why !== null) return { do: "none", why };
+		if (old) return { do: "unknown" };
+		return command.type === "turn.submit" && self.cancelled ? { do: "none", why: "cancelled" } : { do: "start" };
 	}
-	if (record.is === "never") return why === null ? { do: "start" } : { do: "none", why };
-	if (record.sha256 !== fingerprint(envelope)) return { do: "conflict" };
+	if (record === null) return { do: why !== null || old ? "unknown" : "start" };
+	if (record.sha256 !== fingerprint(command)) return { do: "conflict" };
 	if (record.is === "finished") return { do: "repeat" };
-	return { do: safe ? "start" : "look" };
-}
-
-/**
- * Cómo se sale de un `unknown`, una vez vencido el comando. Antes, se repite el mismo. `read`: mirar qué pasó.
- * `another`: mandar otro igual. `person`: no hay forma de averiguarlo.
- */
-export type WayOut = { do: "read"; with: Command["type"] } | { do: "another" } | { do: "person" };
-export function wayOut(command: EffectName, create: "inert" | "starts_work"): WayOut {
-	switch (command) {
-		case "session.create":
-			return { do: create === "inert" ? "another" : "person" };
-		case "turn.submit":
-		case "turn.cancel":
-			return { do: "read", with: "turn.inspect" };
-		case "issue.comment":
-			return { do: "read", with: "comment.read" };
-		case "issue.label":
-			return { do: "read", with: "issue.read" };
-		case "change.ready":
-		case "check.publish":
-			return { do: "read", with: "change.read" };
-		case "session.archive":
-		case "human.ask":
-		case "human.notify":
-		case "human.withdraw":
-			return { do: "another" };
-	}
+	if (why !== null || old) return { do: "unknown" };
+	return { do: repeatable(command.type, self) && !self.cancelled ? "start" : "look" };
 }
 
 /** Un comando que se anotó para mandar, con lo que hace falta para repetirlo y reconocer su respuesta. */
@@ -210,27 +182,25 @@ export type Sent = {
 	command: Command["type"];
 	/** Su `fingerprint`. */
 	sha256: string;
-	/** Ya se mandó, o pudo haberse mandado. */
-	told: boolean;
 	/** Lo que ya contestó. Un `unknown` no se anota: no cierra nada. */
 	result: "done" | "none" | null;
-	/** Se retiró, o se mandó otro en su lugar. */
-	replaced: boolean;
+	/** Ya no se espera: se retiró, o se canceló la orden. */
+	dropped: boolean;
 	/** `answered`: ya la contestó quien podía. Que la pregunta haya llegado no la contesta. */
 	question: { question_id: string; kind: QuestionKind; options: string[]; answered: boolean } | null;
 };
 
-/** Lo que mira el host antes de mandar un comando. Lo que no da `ok` no sale. */
+/** Lo que mira el host antes de mandar un comando, la primera vez y cada vez que lo repite. Lo que no da `ok` no sale. */
 export function maySend(
-	{ adapter, sent }: { adapter: string; sent: readonly Sent[] },
-	envelope: CommandEnvelope,
-): "ok" | "unnoted" | "conflict" | "closed" | "not_again" {
-	const noted = sent.find((each) => each.command_id === envelope.command_id);
-	// Si se corta entre mandar y anotar, el que sigue lo manda como nuevo, o con ese id manda otra cosa.
+	self: { adapter: string; offers: readonly string[]; sent: readonly Sent[] },
+	{ command_id, command }: CommandEnvelope,
+): "ok" | "unnoted" | "conflict" | "closed" | "unsupported" | "invalid" {
+	const noted = self.sent.find((each) => each.command_id === command_id);
+	// Si se corta entre mandar y anotar, el que sigue no sabe que salió: puede usar otro id, y se hace dos veces.
 	if (noted === undefined) return "unnoted";
-	if (noted.adapter !== adapter || noted.sha256 !== fingerprint(envelope)) return "conflict";
-	if (noted.replaced || noted.result !== null) return "closed";
-	return noted.told && !envelope.again ? "not_again" : "ok";
+	if (noted.adapter !== self.adapter || noted.sha256 !== fingerprint(command)) return "conflict";
+	if (noted.dropped || noted.result !== null) return "closed";
+	return never(self, command) ?? "ok";
 }
 type QuestionKind = Extract<Command, { type: "human.ask" }>["kind"];
 
@@ -244,7 +214,6 @@ const ANSWERS: { readonly [T in Event["type"]]?: readonly Command["type"][] } = 
 	"issue.seen": ["issue.read"],
 	"change.seen": ["change.read"],
 	"branch.seen": ["branch.read"],
-	"comment.seen": ["comment.read"],
 	"scm.done": ["issue.comment", "issue.label", "change.ready"],
 	"check.published": ["check.publish"],
 	"human.done": ["human.ask", "human.notify", "human.withdraw"],
@@ -273,13 +242,11 @@ export const acceptRequest = ({ actor, asked }: SealedRequest): "ok" | "not_allo
 
 export type Verdict =
 	| "ok"
-	/** Una sesión que creó un comando que ya no se espera, y que no es la de ningún intento: hay que limpiarla. */
+	/** Una sesión de más: el comando ya se contestó con otra, o ya no se espera. Hay que limpiarla. */
 	| "lost"
 	/** Contesta un comando que ya no se espera, o repite lo que ya dijo. */
 	| "late"
-	/** Había dicho `none` y pasó: vale este. Hay que avisar, porque ese adaptador mintió. */
-	| "overrides"
-	/** Dice `none` y ya había dicho que pasó: vale lo anterior. Hay que avisar, porque ese adaptador mintió. */
+	/** Un `done` y un `none` del mismo comando. Vale el `done`, y hay que avisar: ese adaptador mintió. */
 	| "contradicts"
 	/** No ofreció ese puerto, o la config no se lo permite. */
 	| "wrong_port"
@@ -332,9 +299,14 @@ function claimsOf(event: Event): string[] {
 	}
 }
 function claimsOfTurn(state: TurnState): string[] {
-	if (state.is === "failed" && state.basis === "typed") return ["execution/1:typed_failures"];
-	if (state.is !== "answered" || state.usage === null) return [];
-	return ["execution/1:usage", ...(state.usage.cost_usd_micro === null ? [] : ["usage/1:cost"])];
+	const claims: string[] = [];
+	if ("foreign_inputs" in state && state.foreign_inputs !== null) claims.push("execution/1:foreign_inputs");
+	if (state.is === "failed" && state.basis === "typed") claims.push("execution/1:typed_failures");
+	if (state.is === "answered" && state.usage !== null) {
+		claims.push("execution/1:usage");
+		if (state.usage.cost_usd_micro !== null) claims.push("usage/1:cost");
+	}
+	return claims;
 }
 
 /** Una sesión que se aceptó, de qué intento es y cuál fue el último turno que se le mandó: 0 si ninguno. */
@@ -353,13 +325,7 @@ export type Known = {
 	sessions: readonly Session[];
 };
 
-/** Los motivos de un `none` que valen siempre. Los demás dependen del momento, y sin memoria no prueban nada. */
-const LASTING: readonly Refusal[] = ["unsupported", "invalid"];
-
-/**
- * Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. Lo que no da `ok` u `overrides` no cambia
- * una orden.
- */
+/** Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. */
 export function acceptEvent(known: Known, { adapter, told }: SealedEvent): Verdict {
 	const { event } = told;
 	const has = known.offers.filter((word) => permitted(word, known.allowed));
@@ -382,37 +348,27 @@ export function acceptEvent(known: Known, { adapter, told }: SealedEvent): Verdi
 	if (event.type === "human.answered") {
 		const { question } = sent;
 		if (question === null || question.question_id !== event.question_id) return "unasked";
-		// Si se preguntó otra vez con otro comando, sigue siendo la misma pregunta.
-		const open = known.sent.some(
-			(each) =>
-				each.adapter === adapter &&
-				!each.replaced &&
-				each.question?.question_id === event.question_id &&
-				!each.question.answered,
-		);
-		if (!open) return "late";
+		if (sent.dropped || question.answered) return "late";
 		if (onlyPerson(question.kind) && !has.includes("human/1:grant")) return "undeclared";
 		if (!MAY[`answer.${question.kind}`].includes(event.by.kind)) return "not_allowed";
 		return event.option === null || question.options.includes(event.option) ? "ok" : "not_an_option";
 	}
-	const { result } = event;
+	const { effect } = event.result;
 	if (isEffect(sent.command)) {
-		if (result.effect === "none" && !LASTING.includes(result.why) && !has.includes(`${port}/1:remembers`))
-			return "undeclared";
-		if (result.effect === "none" && sent.result === "done") return "contradicts";
+		// Sin memoria no puede saber que no pasó.
+		if (effect === "none" && !has.includes(`${port}/1:remembers`)) return "undeclared";
+		if (effect !== "unknown" && sent.result !== null && sent.result !== effect) return "contradicts";
 	}
 	// No frenarse contesta a un pedido de frenar: sin él, el turno está corriendo.
-	if (event.type === "turn.state" && result.effect === "done" && event.result.effect === "done")
+	if (event.type === "turn.state" && event.result.effect === "done")
 		if (event.result.value.is === "shared" && sent.command !== "turn.cancel") return "unasked";
-	const closed = sent.replaced || sent.result !== null;
+	const closed = sent.dropped || sent.result !== null;
 	if (event.type === "session.created" && event.result.effect === "done") {
 		const own = sessionOf(event.result.value.session);
 		// Una que ya se aceptó no está perdida, y limpiarla frenaría trabajo.
 		if (own !== undefined) return closed ? "late" : "wrong_session";
-		if (sent.result === "none") return "overrides";
 		return closed ? "lost" : "ok";
 	}
-	if (isEffect(sent.command) && result.effect === "done" && sent.result === "none") return "overrides";
 	if (closed) return "late";
 	if (event.type === "machines.observed" && event.result.effect === "done") {
 		const there = event.result.value.machines.flatMap(({ occupancy }) => occupancy ?? []);
@@ -423,4 +379,23 @@ export function acceptEvent(known: Known, { adapter, told }: SealedEvent): Verdi
 		return wrong ? "wrong_session" : "ok";
 	}
 	return "ok";
+}
+
+/**
+ * Si con ese evento el turno ya no corre ni puede correr. Recién ahí la máquina queda libre: que la orden se haya
+ * cancelado no la libera.
+ */
+export function endsTurn(known: Known, sealed: SealedEvent): boolean {
+	if (acceptEvent(known, sealed) !== "ok") return false;
+	const { event } = sealed.told;
+	if (event.type === "session.archived") return event.result.effect === "done";
+	const state =
+		event.type === "turn.changed"
+			? event.state
+			: event.type === "turn.state" && event.result.effect === "done"
+				? event.result.value
+				: null;
+	// Sin memoria, que el envío no esté no dice que no vaya a entrar.
+	if (state?.is === "absent") return known.offers.includes("execution/1:remembers");
+	return state !== null && ["answered", "failed", "cancelled"].includes(state.is);
 }

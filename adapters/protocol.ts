@@ -37,29 +37,37 @@ const port = <C extends readonly string[], F>(facts: (value: unknown, field: str
 	optional(object({ major: whole, minor: whole, capabilities: list(word(...capabilities)), facts }));
 const noFacts = object({});
 
-/** Los comandos que cambian algo, por puerto. Los demás solo miran, y repetirlos no hace daño. */
-const EFFECTS_OF = {
-	execution: ["session.create", "turn.submit", "turn.cancel", "session.archive"],
-	scm: ["issue.comment", "issue.label", "change.ready"],
-	checks: ["check.publish"],
-	human: ["human.ask", "human.notify", "human.withdraw"],
-} as const;
-export const EFFECTS = Object.values(EFFECTS_OF).flat();
-export type EffectName = (typeof EFFECTS)[number];
-/** Lo que un adaptador promete de un puerto, y cambia qué puede contestar tras un corte. */
-const promises = <E extends readonly string[]>(effects: E) => ({
+/** Los comandos que cambian algo. Los demás solo miran. */
+export const EFFECTS = [
+	"session.create",
+	"turn.submit",
+	"turn.cancel",
+	"session.archive",
+	"issue.comment",
+	"issue.label",
+	"change.ready",
+	"check.publish",
+	"human.ask",
+	"human.notify",
+	"human.withdraw",
+] as const;
+/** Lo que un adaptador promete de un puerto. */
+const promises = {
 	/** Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta. */
 	remembers: flag,
 	/** Guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo. */
 	shared_epoch: flag,
-	/** Los que, repetidos con el mismo `command_id`, entran una sola vez. Solo de ese puerto, y una vez cada uno. */
-	idempotent: where(list(word(...effects)), (read) => (new Set(read).size === read.length ? undefined : "idempotent")),
-});
-const facts = <E extends readonly string[]>(effects: E) => nullable(object(promises(effects)));
+};
+export const Facts = object(promises);
 export const ExecutionFacts = object({
-	/** `inert`: una sesión creada no hace nada hasta su primer envío. `starts_work`: crear ya es trabajar. */
-	create: word("inert", "starts_work"),
-	...promises(EFFECTS_OF.execution),
+	/**
+	 * Qué pasa si se repite un crear. `idempotent`: es la misma sesión. `inert`: puede ser otra, que no hace nada hasta
+	 * su primer envío. `starts_work`: puede ser otra, que ya trabaja.
+	 */
+	create: word("idempotent", "inert", "starts_work"),
+	/** Un envío repetido con el mismo `command_id` entra una sola vez. */
+	submit_idempotent: flag,
+	...promises,
 });
 export type ExecutionFacts = Infer<typeof ExecutionFacts>;
 
@@ -77,14 +85,15 @@ export const Hello = oneOf("type", {
 				"continue",
 				"workspace",
 				"cage",
+				"foreign_inputs",
 				"typed_failures",
 				"push",
 				"usage",
 			),
 			machines: port(noFacts, "occupancy", "identity"),
-			scm: port(facts(EFFECTS_OF.scm), "comment", "label", "ready", "rules"),
-			checks: port(facts(EFFECTS_OF.checks), "read_own"),
-			human: port(facts(EFFECTS_OF.human), "options", "grant"),
+			scm: port(nullable(Facts), "comment", "label", "ready", "rules"),
+			checks: port(nullable(Facts), "read_own"),
+			human: port(nullable(Facts), "options", "grant"),
 			usage: port(noFacts, "limits", "cost"),
 			triggers: port(noFacts, "schedule", "label", "webhook"),
 		}),
@@ -95,12 +104,13 @@ export type Hello = Infer<typeof Hello>;
 
 // ─── Resultados ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Lo que impide empezar un comando, sin haber mirado nada. */
-const HINDRANCES = ["stale_epoch", "expired", "unsupported", "invalid"] as const;
-const hindrance = word(...HINDRANCES);
-export type Hindrance = Infer<typeof hindrance>;
 const refusal = word(
-	...HINDRANCES,
+	/** No declaró que sabe hacerlo. */
+	"unsupported",
+	/** Nombra algo de otro adaptador. */
+	"invalid",
+	/** Ese turno se canceló antes de que el envío entrara. */
+	"cancelled",
 	"policy",
 	"permission",
 	"capacity",
@@ -113,19 +123,23 @@ type Reader<T> = (value: unknown, field: string) => T;
 const effectOr = <T, W>(value: Reader<T>, why: Reader<W>) =>
 	oneOf("effect", { done: { value }, none: { why, detail: text }, unknown: { detail: text } });
 /**
- * `none`: consta que no pasó nada, y que ese comando ya no va a empezar. `unknown`: no se sabe. No cierra el comando.
+ * `none`: no pasó, y ese comando ya no va a pasar. De uno que cambia algo, solo lo puede decir un adaptador con memoria.
+ * `unknown`: no se sabe. No cierra nada: se repite el mismo comando.
  */
 const effect = <T>(value: Reader<T>) => effectOr(value, refusal);
 const nothing = object({});
 
 // ─── execution: sesiones de agentes ──────────────────────────────────────────────────────────────────────────────
 
-/** Lo que se le dice a un rol. `sha256` es el de `text`: con la plantilla y los campos se comprueba qué se mandó. */
+/**
+ * Lo que se le dice a un rol. `sha256` es el de `{"template":…,"fields":…,"text":…}`, escrito como en un mensaje: ata
+ * las tres cosas.
+ */
 export const Assignment = where(
 	object({ template: id, fields: list(object({ name: id, value: text })), text, sha256 }),
-	(read) => {
-		if (new Set(read.fields.map(({ name }) => name)).size !== read.fields.length) return "fields";
-		return createHash("sha256").update(read.text).digest("hex") === read.sha256 ? undefined : "sha256";
+	({ sha256: told, ...said }) => {
+		if (new Set(said.fields.map(({ name }) => name)).size !== said.fields.length) return "fields";
+		return createHash("sha256").update(JSON.stringify(said)).digest("hex") === told ? undefined : "sha256";
 	},
 );
 export type Assignment = Infer<typeof Assignment>;
@@ -144,7 +158,9 @@ export type Usage = Infer<typeof Usage>;
 /** Mensajes de otros que entraron en el turno. `null`: no se sabe, y no vale por cero. */
 const foreign_inputs = nullable(whole);
 export const TurnState = oneOf("is", {
-	/** Consta que el envío no entró y ya no puede entrar. */
+	/**
+	 * El envío no está. Con memoria es definitivo: tampoco va a entrar. Sin ella es solo lo que se ve ahora.
+	 */
 	absent: {},
 	queued: {},
 	running: {},
@@ -194,12 +210,13 @@ const executionEvents = {
 	/** Si el envío entró. Cómo va el turno lo dice `turn.state`. */
 	"turn.submitted": { command_id: id, result: effect(nothing) },
 	/**
-	 * Contesta a `turn.inspect` y a `turn.cancel`. `unknown`: no se pudo preguntar, y más tarde quizá sí. `none`: algo
-	 * impidió empezar; nunca dice cómo está el turno.
+	 * Contesta a `turn.inspect` y a `turn.cancel`. `unknown`: no se pudo preguntar, y más tarde quizá sí. `none` nunca
+	 * dice cómo está el turno.
 	 */
-	"turn.state": { command_id: id, result: effectOr(TurnState, hindrance) },
+	"turn.state": { command_id: id, result: effectOr(TurnState, word("unsupported", "invalid")) },
 	/** Un aviso que nadie pidió. */
 	"turn.changed": { ...turn, state: TurnState },
+	/** `done`: en esa sesión ya no corre nada, ni puede entrar nada. */
 	"session.archived": { command_id: id, result: effect(nothing) },
 };
 
@@ -285,10 +302,8 @@ export const BranchRules = object({
 export type BranchRules = Infer<typeof BranchRules>;
 const scmCommands = {
 	"issue.read": issue,
-	/** `mark` va escondida en el comentario: con ella se ve si ya está. */
+	/** `mark` va escondida en el comentario. Antes de comentar se busca: si ya está, es `done`. */
 	"issue.comment": { ...issue, mark: id, text },
-	/** Busca un comentario por su marca. */
-	"comment.read": { ...issue, mark: id },
 	"issue.label": { ...issue, add: list(id), remove: list(id) },
 	"change.read": change,
 	"change.ready": { ...change, expect_head: sha, ready: flag },
@@ -298,7 +313,6 @@ const scmEvents = {
 	"issue.seen": { command_id: id, result: effect(Issue) },
 	"change.seen": { command_id: id, result: effect(Change) },
 	"branch.seen": { command_id: id, result: effect(BranchRules) },
-	"comment.seen": { command_id: id, result: effect(object({ found: flag, url: nullable(text) })) },
 	/** Contesta a los que escriben. */
 	"scm.done": { command_id: id, result: effect(object({ url: nullable(text) })) },
 };
@@ -408,20 +422,18 @@ export type Event = Infer<typeof Event>;
 
 const commandEnvelope = {
 	v: one,
-	/** Se repite con el mismo hasta que un evento lo cierra. Solo cambian `again` y `host_epoch`. */
+	/** Se repite con el mismo, y el mismo `command`, hasta que un evento lo cierra. */
 	command_id: id,
-	/** Ya se mandó antes, o pudo haberse mandado. */
-	again: flag,
 	/** Quién manda sobre la carpeta de estado: crece con cada host. */
 	host_epoch: whole,
-	/** Desde ese momento ya no se empieza. No dice que no haya empezado antes. */
+	/** De esta entrega, no del comando: si llega más tarde, no se empieza. Es para no hacer algo viejo, nada más. */
 	expires_at_ms: whole,
 	command: Command,
 	ext: optional(extra),
 };
 const eventEnvelope = {
 	v: one,
-	/** Dicho otra vez es el mismo. Con otro `event` es un error, no una corrección. */
+	/** Repetido con el mismo no cuenta dos veces. */
 	event_id: id,
 	/** La que le dio el host. Cuál es la vigente lo sabe el host, no este campo. */
 	host_epoch: whole,

@@ -25,56 +25,35 @@ pub struct Actor { pub kind: ActorKind, pub id: Id }
 
 // ─── Saludo ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// `Inert`: una sesión creada no hace nada hasta su primer envío. `StartsWork`: crear ya es trabajar.
+/// Qué pasa si se repite un crear. `Idempotent`: es la misma sesión. `Inert`: puede ser otra, que no hace nada hasta su
+/// primer envío. `StartsWork`: puede ser otra, que ya trabaja.
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
-pub enum Create { Inert, StartsWork }
+pub enum Create { Idempotent, Inert, StartsWork }
 
-/// Los comandos que cambian algo. Los demás solo miran, y repetirlos no hace daño.
+/// Lo que un adaptador promete de un puerto.
 @derive(Copy, Eq, Hash, Show, std.Json)
-pub enum EffectName {
-    @std.Json(rename: "session.create") SessionCreate,
-    @std.Json(rename: "turn.submit") TurnSubmit,
-    @std.Json(rename: "turn.cancel") TurnCancel,
-    @std.Json(rename: "session.archive") SessionArchive,
-    @std.Json(rename: "issue.comment") IssueComment,
-    @std.Json(rename: "issue.label") IssueLabel,
-    @std.Json(rename: "change.ready") ChangeReady,
-    @std.Json(rename: "check.publish") CheckPublish,
-    @std.Json(rename: "human.ask") HumanAsk,
-    @std.Json(rename: "human.notify") HumanNotify,
-    @std.Json(rename: "human.withdraw") HumanWithdraw,
-}
-
-/// El puerto de cada uno.
-pub fn EffectName.port(name: EffectName) -> PortName {
-    match name {
-        .SessionCreate | .TurnSubmit | .TurnCancel | .SessionArchive => .Execution,
-        .IssueComment | .IssueLabel | .ChangeReady => .Scm,
-        .CheckPublish => .Checks,
-        .HumanAsk | .HumanNotify | .HumanWithdraw => .Human,
-    }
-}
-
-/// Lo que un adaptador promete de un puerto, y cambia qué puede contestar tras un corte.
-@derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Facts {
     /// Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta.
     pub remembers: bool,
     /// Guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo.
     pub shared_epoch: bool,
-    /// Los que, repetidos con el mismo `command_id`, entran una sola vez. Solo de ese puerto, y una vez cada uno.
-    pub idempotent: Vec<EffectName>,
 }
-/// Los de `execution`, que además dice qué es crear.
-@derive(Eq, Hash, Show, std.Json)
+/// Los de `execution`.
+@derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
-pub struct ExecutionFacts { pub create: Create, pub remembers: bool, pub shared_epoch: bool, pub idempotent: Vec<EffectName> }
+pub struct ExecutionFacts {
+    pub create: Create,
+    /// Un envío repetido con el mismo `command_id` entra una sola vez.
+    pub submit_idempotent: bool,
+    pub remembers: bool,
+    pub shared_epoch: bool,
+}
 
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
-pub enum ExecutionCapability { Archive, Continue, Workspace, Cage, TypedFailures, Push, Usage }
+pub enum ExecutionCapability { Archive, Continue, Workspace, Cage, ForeignInputs, TypedFailures, Push, Usage }
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum MachinesCapability { Occupancy, Identity }
@@ -125,17 +104,15 @@ pub enum Hello {
 
 // ─── Resultados ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// Lo que impide empezar un comando, sin haber mirado nada.
-@derive(Copy, Eq, Hash, Show, std.Json)
-@std.Json(rename_all: "snake_case")
-pub enum Hindrance { StaleEpoch, Expired, Unsupported, Invalid }
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum Refusal {
-    StaleEpoch,
-    Expired,
+    /// No declaró que sabe hacerlo.
     Unsupported,
+    /// Nombra algo de otro adaptador.
     Invalid,
+    /// Ese turno se canceló antes de que el envío entrara.
+    Cancelled,
     Policy,
     Permission,
     Capacity,
@@ -143,8 +120,13 @@ pub enum Refusal {
     /// El commit ya no es el que se nombró.
     Moved,
 }
+/// Por qué no se contesta cómo está un turno.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum NotRead { Unsupported, Invalid }
 
-/// `None`: consta que no pasó nada, y que ese comando ya no va a empezar. `Unknown`: no se sabe. No cierra el comando.
+/// `None`: no pasó, y ese comando ya no va a pasar. De uno que cambia algo, solo lo puede decir un adaptador con
+/// memoria. `Unknown`: no se sabe. No cierra nada: se repite el mismo comando.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "effect", rename_all: "snake_case", deny_unknown_fields)
 pub enum Effect<T, W> { Done { value: T }, None { why: W, detail: str }, Unknown { detail: str } }
@@ -155,7 +137,8 @@ pub enum Effect<T, W> { Done { value: T }, None { why: W, detail: str }, Unknown
 @std.Json(deny_unknown_fields)
 pub struct Field { pub name: Id, pub value: str }
 
-/// Lo que se le dice a un rol. `sha256` es el de `text`: con la plantilla y los campos se comprueba qué se mandó.
+/// Lo que se le dice a un rol. `sha256` es el de `{"template":…,"fields":…,"text":…}`, escrito como en un mensaje: ata
+/// las tres cosas.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Assignment { pub template: Id, pub fields: Vec<Field>, pub text: str, pub sha256: Sha256 }
@@ -190,7 +173,7 @@ pub enum Stopper { Factory, Other }
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
 pub enum TurnState {
-    /// Consta que el envío no entró y ya no puede entrar.
+    /// El envío no está. Con memoria es definitivo: tampoco va a entrar. Sin ella es solo lo que se ve ahora.
     Absent {},
     Queued {},
     Running {},
@@ -334,9 +317,6 @@ pub struct BranchRules {
 }
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
-pub struct Comment { pub found: bool, pub url: Option<str> }
-@derive(Eq, Hash, Show, std.Json)
-@std.Json(deny_unknown_fields)
 pub struct Written { pub url: Option<str> }
 
 // ─── checks: publicar lo que la factory ya decidió ───────────────────────────────────────────────────────────────
@@ -396,12 +376,9 @@ pub enum Command {
     MachinesObserve { max_age_ms: u64 },
     @std.Json(rename: "issue.read")
     IssueRead { repo: Id, number: u64 },
-    /// `mark` va escondida en el comentario: con ella se ve si ya está.
+    /// `mark` va escondida en el comentario. Antes de comentar se busca: si ya está, es `Done`.
     @std.Json(rename: "issue.comment")
     IssueComment { repo: Id, number: u64, mark: Id, text: str },
-    /// Busca un comentario por su marca.
-    @std.Json(rename: "comment.read")
-    CommentRead { repo: Id, number: u64, mark: Id },
     @std.Json(rename: "issue.label")
     IssueLabel { repo: Id, number: u64, add: Vec<Id>, remove: Vec<Id> },
     @std.Json(rename: "change.read")
@@ -441,7 +418,6 @@ pub enum CommandName {
     @std.Json(rename: "machines.observe") MachinesObserve,
     @std.Json(rename: "issue.read") IssueRead,
     @std.Json(rename: "issue.comment") IssueComment,
-    @std.Json(rename: "comment.read") CommentRead,
     @std.Json(rename: "issue.label") IssueLabel,
     @std.Json(rename: "change.read") ChangeRead,
     @std.Json(rename: "change.ready") ChangeReady,
@@ -461,13 +437,14 @@ pub enum Event {
     /// Si el envío entró. Cómo va el turno lo dice `turn.state`.
     @std.Json(rename: "turn.submitted")
     TurnSubmitted { command_id: Id, result: Effect<Nothing, Refusal> },
-    /// Contesta a `turn.inspect` y a `turn.cancel`. `Unknown`: no se pudo preguntar, y más tarde quizá sí. `None`: algo
-    /// impidió empezar; nunca dice cómo está el turno.
+    /// Contesta a `turn.inspect` y a `turn.cancel`. `Unknown`: no se pudo preguntar, y más tarde quizá sí. `None` nunca
+    /// dice cómo está el turno.
     @std.Json(rename: "turn.state")
-    TurnStateSeen { command_id: Id, result: Effect<TurnState, Hindrance> },
+    TurnStateSeen { command_id: Id, result: Effect<TurnState, NotRead> },
     /// Un aviso que nadie pidió.
     @std.Json(rename: "turn.changed")
     TurnChanged { attempt: Id, turn: Turn, session: Ref, state: TurnState },
+    /// `Done`: en esa sesión ya no corre nada, ni puede entrar nada.
     @std.Json(rename: "session.archived")
     SessionArchived { command_id: Id, result: Effect<Nothing, Refusal> },
     @std.Json(rename: "machines.observed")
@@ -478,8 +455,6 @@ pub enum Event {
     ChangeSeen { command_id: Id, result: Effect<Change, Refusal> },
     @std.Json(rename: "branch.seen")
     BranchSeen { command_id: Id, result: Effect<BranchRules, Refusal> },
-    @std.Json(rename: "comment.seen")
-    CommentSeen { command_id: Id, result: Effect<Comment, Refusal> },
     /// Contesta a los de `scm` que escriben.
     @std.Json(rename: "scm.done")
     ScmDone { command_id: Id, result: Effect<Written, Refusal> },
@@ -511,13 +486,11 @@ pub enum ToAdapter {
     Refused { v: One, missing: Vec<Id>, @std.Json(omit_empty) ext: Option<std.json.Value> },
     Command {
         v: One,
-        /// Se repite con el mismo hasta que un evento lo cierra. Solo cambian `again` y `host_epoch`.
+        /// Se repite con el mismo, y el mismo `command`, hasta que un evento lo cierra.
         command_id: Id,
-        /// Ya se mandó antes, o pudo haberse mandado.
-        again: bool,
         /// Quién manda sobre la carpeta de estado: crece con cada host.
         host_epoch: u64,
-        /// Desde ese momento ya no se empieza. No dice que no haya empezado antes.
+        /// De esta entrega, no del comando: si llega más tarde, no se empieza. Es para no hacer algo viejo, nada más.
         expires_at_ms: u64,
         command: Command,
         @std.Json(omit_empty) ext: Option<std.json.Value>,
@@ -530,7 +503,7 @@ pub enum ToAdapter {
 pub enum EventEnvelope {
     Event {
         v: One,
-        /// Dicho otra vez es el mismo. Con otro `event` es un error, no una corrección.
+        /// Repetido con el mismo no cuenta dos veces.
         event_id: Id,
         /// La que le dio el host. Cuál es la vigente lo sabe el host, no este campo.
         host_epoch: u64,
@@ -607,16 +580,7 @@ pub enum Sealed {
     Request { v: One, actor: Actor, seen_at_ms: u64, asked: RequestEnvelope },
 }
 
-impl Message for Hello {
-    fn problem(x: Self) -> Option<str> {
-        let .Hello { ports, .. } = x
-        let good = (match ports.execution { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Execution), .None => true }, .None => true })
-            && (match ports.scm { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Scm), .None => true }, .None => true })
-            && (match ports.checks { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Checks), .None => true }, .None => true })
-            && (match ports.human { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Human), .None => true }, .None => true })
-        if good { .None } else { .Some("idempotent") }
-    }
-}
+impl Message for Hello { fn problem(_x: Self) -> Option<str> { .None } }
 impl Message for EventEnvelope { fn problem(_x: Self) -> Option<str> { .None } }
 impl Message for RequestEnvelope { fn problem(_x: Self) -> Option<str> { .None } }
 impl Message for Sealed { fn problem(_x: Self) -> Option<str> { .None } }
@@ -629,16 +593,13 @@ impl Message for ToAdapter {
     }
 }
 
-/// Si todos son de ese puerto, y están una vez cada uno.
-priv fn only(names: Vec<EffectName>, port: PortName) -> bool {
-    let seen: Set<EffectName> = Set.new()
-    for name in names { if name.port() != port || !seen.insert(name) { return false } }
-    true
-}
+@derive(std.Json)
+priv struct Said { priv template: Id, priv fields: Vec<Field>, priv text: str }
 
 priv fn Assignment.problem(a: Assignment) -> Option<str> {
     let names: Set<str> = Set.new()
     for each in a.fields { if !names.insert(each.name.text.clone()) { return .Some("fields") } }
-    if std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(a.text))) != a.sha256.text { return .Some("sha256") }
+    let said = std.json.encode(Said { template: a.template.clone(), fields: a.fields.clone(), text: a.text.clone() })
+    if std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(said))) != a.sha256.text { return .Some("sha256") }
     .None
 }
