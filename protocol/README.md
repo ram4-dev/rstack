@@ -87,6 +87,7 @@ Los mensajes se pierden, se repiten y llegan en cualquier orden. Esto hace un ad
 
 - **«Otra vez» no hace nada de más.** Crear y enviar, por lo que declara el adaptador. Cancelar, archivar, poner un label, pasar a lista, publicar un check, retirar y preguntar con el mismo `question_id`, porque dejan todo igual. Un aviso puede llegar dos veces. Antes de comentar se busca la marca, y si está es `done`; aun así, un comentario puede quedar repetido.
 - **Si crear o enviar no se pueden repetir,** el que tiene memoria y ya empezó busca cómo salió, y si no aparece contesta `unknown`. Eso queda para una persona, y por eso no se acepta en serio.
+- **Un envío cuyo turno se canceló no se hace otra vez:** con memoria, si no empezó es `none`, y si empezó se busca.
 - **Un `none` se anota,** y ese comando no empieza nunca más. Si no era el primer intento, no poder ahora es `unknown`, no `none`.
 - **De a uno por `command_id`.** Mira y anota en un solo paso. Si todavía está en eso, contesta al terminar.
 - **Los que solo miran** (`turn.inspect`, `machines.observe`, `issue.read`, `change.read`, `branch.read`) se hacen de nuevo cada vez.
