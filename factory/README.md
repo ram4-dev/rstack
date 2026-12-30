@@ -1,6 +1,13 @@
 # RStack Factory
 
-El núcleo de RStack Factory, en [Blood](https://github.com/anomalyco/blood). Está en construcción y no hay nada instalado: el diseño y el plan están en [#90](https://github.com/ram4-dev/rstack/issues/90). Por ahora hay un esqueleto, `skeleton.blood`, que solo sirve para probar el CI.
+El núcleo de RStack Factory, en [Blood](https://github.com/anomalyco/blood). Está en construcción y no hay nada instalado: el diseño y el plan están en [#90](https://github.com/ram4-dev/rstack/issues/90). Por ahora hay solo el contrato: qué se dicen la factory, sus adaptadores y sus clientes. Se explica en [`protocol/README.md`](../protocol/README.md).
+
+| Archivo | Qué hay |
+|---|---|
+| `protocol.blood` | Las formas de los mensajes |
+| `wire.blood` | Leer y escribir una línea |
+| `rules.blood` | Qué se acepta y de quién |
+| `delivery_tests.blood` | El modelo de las entregas, con cortes y desorden |
 
 ## Correrlo
 

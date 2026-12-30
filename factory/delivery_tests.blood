@@ -1,0 +1,319 @@
+/// Un comando, de punta a punta, contra todo lo que puede salir mal: el host se corta y otro lo reemplaza mientras el
+/// viejo sigue mandando, el adaptador se corta en cualquier paso, y la red pierde, repite y desordena.
+/// Decide el código de verdad: `may_send`, `react`, `accept_event` y `way_out`.
+namespace factory
+
+/// Qué lleva un adaptador para no repetir ni mentir.
+@derive(Copy, Eq, Show)
+priv enum Kind { Memory, Idempotent, Both, Neither }
+@derive(Copy, Eq, Show)
+priv enum Task { CreateInert, CreateStarts, Submit, Ask }
+/// Una regla mal puesta, que la exploración tiene que encontrar.
+@derive(Copy, Eq)
+priv enum Bug {
+    None,
+    /// `again: false` prueba que no empezó: lo que suponía la versión anterior.
+    FirstMeansNew,
+    /// Vencido es `none`, sin mirar lo anotado: lo que suponía la primera.
+    ExpiredMeansNone,
+    /// Contesta `none` y no lo anota.
+    ForgetNone,
+    /// Empieza por segunda vez, no puede, y contesta `none`.
+    RetryMeansNone,
+    /// El host mira qué pasó antes de que venza.
+    ReadEarly,
+}
+
+@derive(Copy, Eq, Hash)
+priv enum Note { Nothing, Never, Started, Done, Refused }
+@derive(Copy, Eq, Hash)
+priv enum Busy { Idle, First, Retry, Worked }
+/// Lo que el host da por cierto. `Moved`: mandó otro. `Asked`: lo mira una persona.
+@derive(Copy, Eq, Hash)
+priv enum Belief { Open, Done, None, Moved, Asked }
+
+@derive(Copy, Eq, Hash)
+priv struct World {
+    /// El host 2 ya tomó el lugar del 1, que sigue vivo sin saberlo.
+    priv second: bool,
+    /// Anotado que se mandó, o que pudo haberse mandado. Lo ven los dos hosts.
+    priv told: bool,
+    /// Cada host, si anotó y todavía no mandó: se pierde si se corta.
+    priv fresh1: bool,
+    priv fresh2: bool,
+    /// Copias que andan por la red. Cada una puede llegar nunca, una o muchas veces, y en cualquier orden.
+    priv first1: bool,
+    priv first2: bool,
+    priv again1: bool,
+    priv again2: bool,
+    priv expired: bool,
+    /// Si el adaptador ya supo del host 2.
+    priv met: bool,
+    priv note: Note,
+    priv busy: Busy,
+    /// Cuántas veces se hizo de verdad. Más de dos no dice nada nuevo.
+    priv works: u8,
+    /// Lo que el adaptador dijo alguna vez, que también puede llegar tarde y repetido.
+    priv said_done: bool,
+    priv said_none: bool,
+    /// Empezó con el comando vencido, o mandado por un host que sabía viejo.
+    priv untimely: bool,
+    priv belief: Belief,
+}
+
+@derive(Copy, Eq, Show)
+priv enum Act {
+    Prepare, SendFirst1, SendFirst2, SendAgain1, SendAgain2, CutHost, Takeover, Expire,
+    Meet, First1, First2, Again1, Again2, Work, Fail, Finish, CutAdapter,
+    HearDone, HearNone, WayOut,
+}
+priv const ACTS: [Act; 20] = [
+    .Prepare, .SendFirst1, .SendFirst2, .SendAgain1, .SendAgain2, .CutHost, .Takeover, .Expire,
+    .Meet, .First1, .First2, .Again1, .Again2, .Work, .Fail, .Finish, .CutAdapter,
+    .HearDone, .HearNone, .WayOut,
+]
+
+@derive(Copy)
+priv struct Delivery {
+    priv kind: Kind,
+    priv task: Task,
+    /// Si guarda la época donde la ven todos los hosts.
+    priv shared_epoch: bool = true,
+    priv bug: Bug = Bug.None,
+}
+
+priv fn some_id(text: str) -> Id { Id { text: text.clone() } }
+priv fn some_ref() -> Ref { Ref { adapter: some_id("a"), value: some_id("s") } }
+
+priv fn Task.command(t: Task) -> Command {
+    match t {
+        .CreateInert | .CreateStarts => .SessionCreate {
+            attempt: some_id("o/worker/1"), machine: some_ref(), role: some_id("worker"),
+            model: Model { id: some_id("m"), reasoning: .None }, workspace: .None,
+        },
+        .Submit => .TurnSubmit {
+            attempt: some_id("o/worker/1"), turn: Turn { n: 1 }, session: some_ref(),
+            assignment: Assignment { template: some_id("t"), fields: [], text: "", sha256: Sha256 { text: "" } },
+        },
+        .Ask => .HumanAsk { question_id: some_id("q"), order: some_id("o"), issue: .None, kind: .Decision, text: "", options: [], remind_after_ms: 0 },
+    }
+}
+priv fn Task.name(t: Task) -> CommandName {
+    match t { .CreateInert | .CreateStarts => .SessionCreate, .Submit => .TurnSubmit, .Ask => .HumanAsk }
+}
+priv fn Task.effect(t: Task) -> EffectName {
+    match t { .CreateInert | .CreateStarts => .SessionCreate, .Submit => .TurnSubmit, .Ask => .HumanAsk }
+}
+priv fn Kind.remembers(k: Kind) -> bool { k == .Memory || k == .Both }
+priv fn Kind.idempotent(k: Kind) -> bool { k == .Idempotent || k == .Both }
+
+priv const EXPIRES: u64 = 10
+
+priv fn envelope(task: Task, again: bool, epoch: u64) -> ToAdapter {
+    .Command { v: .V1, command_id: some_id("c"), again, host_epoch: epoch, expires_at_ms: EXPIRES, command: task.command(), ext: .None }
+}
+
+/// Lo que hace el adaptador con una copia.
+priv fn reaction(m: Delivery, w: World, again: bool, epoch: u64) -> Reaction {
+    let sha256 = fingerprint(EXPIRES, m.task.command())
+    let me = Receiver {
+        adapter: "a",
+        offers: ["execution/1", "human/1"],
+        // Sin una época a la vista de todos, cada proceso conoce solo la de su host.
+        epoch: if w.met && m.shared_epoch { 2 } else { 1 },
+        now_ms: if w.expired { EXPIRES } else { 0 },
+        idempotent: if m.kind.idempotent() { [m.task.effect()] } else { [] },
+        record: match w.note {
+            .Nothing => .None,
+            .Never => .Some(.Never {}),
+            .Started => .Some(.Started { sha256 }),
+            .Done | .Refused => .Some(.Finished { sha256 }),
+        },
+    }
+    let stale = epoch < me.epoch
+    if m.bug == .ExpiredMeansNone && w.expired { return .None { why: .Expired } }
+    if m.bug == .FirstMeansNew && w.note == .Nothing && !again && (stale || w.expired) {
+        return .None { why: if stale { .StaleEpoch } else { .Expired } }
+    }
+    react(me, envelope(m.task, again, epoch)) ?? .Unknown {}
+}
+
+priv fn deliver(m: Delivery, w: World, again: bool, epoch: u64) -> Option<World> {
+    // De a uno por `command_id`: mientras lo hace, otra copia espera.
+    if w.busy != .Idle { return .None }
+    let next = w
+    if epoch == 2 { next.met = true }
+    match reaction(m, next, again, epoch) {
+        .Start {} => {
+            next.busy = if w.note == .Never { .First } else { .Retry }
+            if m.kind.remembers() { next.note = .Started }
+            if w.expired || (epoch == 1 && next.met) { next.untimely = true }
+        },
+        .Repeat {} => if w.note == .Done { next.said_done = true } else { next.said_none = true },
+        // Que no aparezca es `unknown`, y no cambia nada.
+        .Look {} => if w.works > 0 { next.note = .Done; next.said_done = true },
+        .None { .. } => {
+            next.said_none = true
+            if m.kind.remembers() && m.bug != .ForgetNone { next.note = .Refused }
+        },
+        .Unknown {} | .Conflict {} => {},
+    }
+    .Some(next)
+}
+
+/// Lo que anotó el host del comando.
+priv fn sent_of(m: Delivery, w: World) -> Sent {
+    Sent {
+        command_id: some_id("c"), adapter: some_id("a"), command: m.task.name(), sha256: fingerprint(EXPIRES, m.task.command()),
+        told: w.told, replaced: w.belief == .Moved, question: .None,
+        result: match w.belief { .Done => .Some(.Done), .None => .Some(.None), .Open | .Moved | .Asked => .None },
+    }
+}
+
+/// Lo que el host da por cierto después de oír `done`, o `none`.
+priv fn hear(m: Delivery, w: World, done: bool) -> Belief {
+    let sent = sent_of(m, w)
+    let session = Created { session: some_ref(), workspace: .None }
+    let no = Refusal.Capacity
+    let event: Event = match m.task {
+        .CreateInert | .CreateStarts => .SessionCreated {
+            command_id: some_id("c"),
+            result: if done { .Done { value: move session } } else { .None { why: no, detail: "" } },
+        },
+        .Submit => .TurnSubmitted { command_id: some_id("c"), result: if done { .Done { value: Nothing {} } } else { .None { why: no, detail: "" } } },
+        .Ask => .HumanDone { command_id: some_id("c"), result: if done { .Done { value: Nothing {} } } else { .None { why: no, detail: "" } } },
+    }
+    let offers: Vec<str> = ["execution/1", "human/1"]
+    if m.kind.remembers() { offers.push("execution/1:remembers"); offers.push("human/1:remembers") }
+    let known = Known { offers: move offers, allowed: [.Execution, .Human], epoch: 1, sent: [move sent], sessions: [] }
+    let told = EventEnvelope.Event { v: .V1, event_id: some_id("e"), host_epoch: 1, at_ms: 0, event: move event, ext: .None }
+    match accept_event(known, .Event { v: .V1, adapter: some_id("a"), seen_at_ms: 0, told: move told }) {
+        .Ok | .Overrides => if done { .Done } else { .None },
+        _ => w.belief,
+    }
+}
+
+priv fn create_of(m: Delivery) -> Create { if m.task == .CreateStarts { .StartsWork } else { .Inert } }
+
+priv fn go(m: Delivery, w: World, a: Act) -> Option<World> {
+    let next = w
+    let open = w.belief == .Open
+    match a {
+        .Prepare => {
+            // Primero se anota que se manda; después se manda.
+            if w.told || may_send(Noted { adapter: some_id("a"), sent: [sent_of(m, w)] }, envelope(m.task, false, 1)) != .Ok { return .None }
+            next.told = true
+            if w.second { next.fresh2 = true } else { next.fresh1 = true }
+        },
+        .SendFirst1 => { if !w.fresh1 { return .None }; next.fresh1 = false; next.first1 = true },
+        .SendFirst2 => { if !w.fresh2 { return .None }; next.fresh2 = false; next.first2 = true },
+        // El host 1 no se entera de que lo reemplazaron, ni de lo que oyó el otro.
+        .SendAgain1 => { if !w.told || (!w.second && !open) { return .None }; next.again1 = true },
+        .SendAgain2 => { if !w.told || !w.second || !open { return .None }; next.again2 = true },
+        .CutHost => if w.second { next.fresh2 = false } else { next.fresh1 = false },
+        .Takeover => next.second = true,
+        .Expire => next.expired = true,
+        .Meet => { if !w.second { return .None }; next.met = true },
+        .First1 => { if !w.first1 { return .None }; return deliver(m, w, false, 1) },
+        .First2 => { if !w.first2 { return .None }; return deliver(m, w, false, 2) },
+        .Again1 => { if !w.again1 { return .None }; return deliver(m, w, true, 1) },
+        .Again2 => { if !w.again2 { return .None }; return deliver(m, w, true, 2) },
+        .Work => {
+            if w.busy != .First && w.busy != .Retry { return .None }
+            // El harness de un idempotente reconoce el `command_id`.
+            if w.works == 0 || (!m.kind.idempotent() && w.works < 2) { next.works += 1 }
+            next.busy = .Worked
+        },
+        // Iba a empezar y no pudo: no hay lugar, no hay permiso.
+        .Fail => {
+            if w.busy != .First && w.busy != .Retry { return .None }
+            next.busy = .Idle
+            if m.kind.remembers() && (w.busy == .First || m.bug == .RetryMeansNone) { next.note = .Refused; next.said_none = true }
+        },
+        .Finish => {
+            if w.busy != .Worked { return .None }
+            next.busy = .Idle
+            next.said_done = true
+            if m.kind.remembers() { next.note = .Done }
+        },
+        .CutAdapter => next.busy = .Idle,
+        .HearDone => { if !w.said_done { return .None }; next.belief = hear(m, w, true) },
+        .HearNone => { if !w.said_none { return .None }; next.belief = hear(m, w, false) },
+        .WayOut => {
+            if !open || !w.told || w.busy != .Idle || (!w.expired && m.bug != .ReadEarly) { return .None }
+            next.belief = match way_out(m.task.effect(), create_of(m)) {
+                .Read { .. } => if w.works > 0 { .Done } else { .None },
+                .Another {} => .Moved,
+                .Person {} => .Asked,
+            }
+        },
+    }
+    if next == w { .None } else { .Some(next) }
+}
+
+/// Si desde acá el host puede dejar de no saber: que venza, que el adaptador pare y la salida de `way_out`.
+priv fn has_way_out(m: Delivery, w: World) -> bool {
+    if !w.told || w.belief != .Open { return true }
+    let late = go(m, w, .Expire) ?? w
+    let quiet = go(m, late, .CutAdapter) ?? late
+    let .Some(out) = go(m, quiet, .WayOut) else { return false }
+    // Una persona, solo para lo que de verdad no se puede averiguar.
+    out.belief != .Asked || m.task == .CreateStarts
+}
+
+priv fn violation(what: str) -> verify.FailureId { verify.FailureId.invariant("entrega", .Custom(what.clone())) }
+
+impl verify.Model<World, Act> for Delivery {
+    fn init(m: Self, mut out: Vec<World>) {
+        out.push(World {
+            second: false, told: false, fresh1: false, fresh2: false, first1: false, first2: false, again1: false, again2: false,
+            expired: false, met: false, note: if m.kind.remembers() { .Never } else { .Nothing }, busy: .Idle, works: 0,
+            said_done: false, said_none: false, untimely: false, belief: .Open,
+        })
+    }
+    fn actions(m: Self, w: World, mut out: Vec<Act>) { for i in 0..20 { if go(m, w, ACTS[i]) is .Some(_) { out.push(ACTS[i]) } } }
+    fn step(m: Self, w: World, a: Act) -> Option<World> { go(m, w, a) }
+    fn check(m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.said_none && w.works > 0 { broken.push(violation("none-y-paso")) }
+        if w.works > 1 && m.kind != .Neither && m.task != .Ask { broken.push(violation("dos-trabajos")) }
+        if w.belief == .None && w.works > 0 { broken.push(violation("cerrado-y-paso")) }
+        if w.belief == .Done && w.works == 0 { broken.push(violation("hecho-sin-hacer")) }
+        if w.untimely { broken.push(violation("empezo-a-destiempo")) }
+        if !has_way_out(m, w) { broken.push(violation("sin-salida")) }
+    }
+}
+
+priv fn explore(m: Delivery) -> verify.Proof<Act> { verify.spec<Delivery, World, Act>(m).try_explore(.{ name: "entrega" }).verdict }
+priv fn catches(m: Delivery, name: str, what: str) needs { std.test.Asserts } {
+    verify.breaks(name, explore(m), op: .Some("entrega"), kind: .Some(.Custom(what.clone()))).assert_caught()
+}
+
+@tag("formal")
+test "nadie miente ni repite, y siempre hay salida" {
+    let kinds: [Kind; 4] = [.Memory, .Idempotent, .Both, .Neither]
+    let tasks: [Task; 4] = [.CreateInert, .CreateStarts, .Submit, .Ask]
+    let counts = ""
+    for k in 0..4 {
+        for t in 0..4 {
+            let space = verify.spec<Delivery, World, Act>(Delivery { kind: kinds[k], task: tasks[t] }).explore(.{ name: "entrega" })
+            counts.push("${space.states_len()} ")
+        }
+    }
+    // Si cambia, cambió lo que se explora: hay que mirar por qué antes de poner el número nuevo.
+    assert counts == "804 804 738 1332 870 870 837 870 936 936 870 936 676 676 648 1398 "
+}
+
+@tag("formal")
+test "la exploración encuentra cada regla mal puesta" {
+    catches(Delivery { kind: .Neither, task: .Submit, bug: .FirstMeansNew }, "primera_copia_es_nueva", "none-y-paso")
+    catches(Delivery { kind: .Idempotent, task: .CreateInert, bug: .FirstMeansNew }, "primera_copia_es_nueva_idempotente", "none-y-paso")
+    catches(Delivery { kind: .Memory, task: .CreateInert, bug: .ExpiredMeansNone }, "vencido_es_none", "none-y-paso")
+    catches(Delivery { kind: .Memory, task: .Submit, bug: .ForgetNone }, "none_sin_anotar", "none-y-paso")
+    catches(Delivery { kind: .Both, task: .Submit, bug: .RetryMeansNone }, "reintento_es_none", "none-y-paso")
+    catches(Delivery { kind: .Neither, task: .Submit, bug: .ReadEarly }, "mirar_antes_de_que_venza", "cerrado-y-paso")
+}
+
+@tag("formal")
+test "sin una época a la vista de todos, un host viejo sigue mandando" {
+    catches(Delivery { kind: .Memory, task: .Submit, shared_epoch: false }, "epoca_propia", "empezo-a-destiempo")
+}

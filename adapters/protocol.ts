@@ -6,7 +6,7 @@
 // nombre, y `_micro`, millonésimas.
 
 import { createHash } from "node:crypto";
-import { extra, flag, id, type Infer, list, nullable, object, one, oneOf, optional, sha, sha256, text, where, whole, word } from "./wire.ts";
+import { extra, flag, fromOne, id, type Infer, list, nullable, object, one, oneOf, optional, sha, sha256, text, where, whole, word } from "./wire.ts";
 
 // ─── Identidad ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -37,33 +37,29 @@ const port = <C extends readonly string[], F>(facts: (value: unknown, field: str
 	optional(object({ major: whole, minor: whole, capabilities: list(word(...capabilities)), facts }));
 const noFacts = object({});
 
-/** Los comandos que cambian algo. Los demás solo miran, y repetirlos no hace daño. */
-export const EFFECTS = [
-	"session.create",
-	"turn.submit",
-	"turn.cancel",
-	"session.archive",
-	"issue.comment",
-	"issue.label",
-	"change.ready",
-	"check.publish",
-	"human.ask",
-	"human.notify",
-	"human.withdraw",
-] as const;
-/** Lo que un adaptador promete y cambia qué puede contestar cuando le repiten un comando. */
-const promises = {
+/** Los comandos que cambian algo, por puerto. Los demás solo miran, y repetirlos no hace daño. */
+const EFFECTS_OF = {
+	execution: ["session.create", "turn.submit", "turn.cancel", "session.archive"],
+	scm: ["issue.comment", "issue.label", "change.ready"],
+	checks: ["check.publish"],
+	human: ["human.ask", "human.notify", "human.withdraw"],
+} as const;
+export const EFFECTS = Object.values(EFFECTS_OF).flat();
+export type EffectName = (typeof EFFECTS)[number];
+/** Lo que un adaptador promete de un puerto, y cambia qué puede contestar tras un corte. */
+const promises = <E extends readonly string[]>(effects: E) => ({
 	/** Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta. */
 	remembers: flag,
-	/** Los que, repetidos con el mismo `command_id`, entran una sola vez. */
-	idempotent: list(word(...EFFECTS)),
-};
-export const Facts = object(promises);
-export type Facts = Infer<typeof Facts>;
+	/** Guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo. */
+	shared_epoch: flag,
+	/** Los que, repetidos con el mismo `command_id`, entran una sola vez. Solo de ese puerto, y una vez cada uno. */
+	idempotent: where(list(word(...effects)), (read) => (new Set(read).size === read.length ? undefined : "idempotent")),
+});
+const facts = <E extends readonly string[]>(effects: E) => nullable(object(promises(effects)));
 export const ExecutionFacts = object({
 	/** `inert`: una sesión creada no hace nada hasta su primer envío. `starts_work`: crear ya es trabajar. */
 	create: word("inert", "starts_work"),
-	...promises,
+	...promises(EFFECTS_OF.execution),
 });
 export type ExecutionFacts = Infer<typeof ExecutionFacts>;
 
@@ -86,9 +82,9 @@ export const Hello = oneOf("type", {
 				"usage",
 			),
 			machines: port(noFacts, "occupancy", "identity"),
-			scm: port(nullable(Facts), "comment", "label", "ready", "rules"),
-			checks: port(nullable(Facts), "read_own"),
-			human: port(nullable(Facts), "options", "grant"),
+			scm: port(facts(EFFECTS_OF.scm), "comment", "label", "ready", "rules"),
+			checks: port(facts(EFFECTS_OF.checks), "read_own"),
+			human: port(facts(EFFECTS_OF.human), "options", "grant"),
 			usage: port(noFacts, "limits", "cost"),
 			triggers: port(noFacts, "schedule", "label", "webhook"),
 		}),
@@ -116,7 +112,9 @@ export type Refusal = Infer<typeof refusal>;
 type Reader<T> = (value: unknown, field: string) => T;
 const effectOr = <T, W>(value: Reader<T>, why: Reader<W>) =>
 	oneOf("effect", { done: { value }, none: { why, detail: text }, unknown: { detail: text } });
-/** `none`: consta que no pasó nada. `unknown`: no se sabe, y obliga a mirar antes de pedir otra cosa. */
+/**
+ * `none`: consta que no pasó nada, y que ese comando ya no va a empezar. `unknown`: no se sabe. No cierra el comando.
+ */
 const effect = <T>(value: Reader<T>) => effectOr(value, refusal);
 const nothing = object({});
 
@@ -132,11 +130,12 @@ export const Assignment = where(
 );
 export type Assignment = Infer<typeof Assignment>;
 
+/** Cada cuenta que no se informe es `null`. */
 export const Usage = object({
-	input: whole,
-	output: whole,
-	cache_read: whole,
-	cache_write: whole,
+	input: nullable(whole),
+	output: nullable(whole),
+	cache_read: nullable(whole),
+	cache_write: nullable(whole),
 	cost_usd_micro: nullable(whole),
 	estimated: flag,
 });
@@ -145,7 +144,7 @@ export type Usage = Infer<typeof Usage>;
 /** Mensajes de otros que entraron en el turno. `null`: no se sabe, y no vale por cero. */
 const foreign_inputs = nullable(whole);
 export const TurnState = oneOf("is", {
-	/** Consta que el envío nunca entró. */
+	/** Consta que el envío no entró y ya no puede entrar. */
 	absent: {},
 	queued: {},
 	running: {},
@@ -169,7 +168,7 @@ export const TurnState = oneOf("is", {
 });
 export type TurnState = Infer<typeof TurnState>;
 
-const turn = { attempt, turn: whole, session: Ref };
+const turn = { attempt, turn: fromOne, session: Ref };
 const executionCommands = {
 	"session.create": {
 		attempt,
@@ -288,6 +287,8 @@ const scmCommands = {
 	"issue.read": issue,
 	/** `mark` va escondida en el comentario: con ella se ve si ya está. */
 	"issue.comment": { ...issue, mark: id, text },
+	/** Busca un comentario por su marca. */
+	"comment.read": { ...issue, mark: id },
 	"issue.label": { ...issue, add: list(id), remove: list(id) },
 	"change.read": change,
 	"change.ready": { ...change, expect_head: sha, ready: flag },
@@ -297,6 +298,7 @@ const scmEvents = {
 	"issue.seen": { command_id: id, result: effect(Issue) },
 	"change.seen": { command_id: id, result: effect(Change) },
 	"branch.seen": { command_id: id, result: effect(BranchRules) },
+	"comment.seen": { command_id: id, result: effect(object({ found: flag, url: nullable(text) })) },
 	/** Contesta a los que escriben. */
 	"scm.done": { command_id: id, result: effect(object({ url: nullable(text) })) },
 };
@@ -330,6 +332,7 @@ const checksEvents = {
 const questionKind = word("decision", "blocked", "grant");
 const humanCommands = {
 	"human.ask": {
+		/** Preguntar otra vez con el mismo no muestra otra pregunta. */
 		question_id: id,
 		order: id,
 		issue: nullable(object(issue)),

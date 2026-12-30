@@ -3,26 +3,31 @@ namespace factory
 
 priv const CASES: str = "../protocol/casos"
 
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Stuck { priv command: EffectName, priv create: Create }
+
 /// La línea como la escribe quien la leyó. Cada una es la misma que entró, o la de `writes`.
 priv fn again(kind: str, line: str) -> str fails { Unreadable } {
     match kind {
-        "hello" => write(read<Hello>(line)?),
-        "to_adapter" => write(read<ToAdapter>(line)?),
-        "event" => write(read<EventEnvelope>(line)?),
-        "request" => write(read<RequestEnvelope>(line)?),
-        _ => write(read<Sealed>(line)?),
+        "hello" => write(read<Hello>(line)?)?,
+        "to_adapter" => write(read<ToAdapter>(line)?)?,
+        "event" => write(read<EventEnvelope>(line)?)?,
+        "request" => write(read<RequestEnvelope>(line)?)?,
+        _ => write(read<Sealed>(line)?)?,
     }
 }
 
 /// Qué dio el caso, en JSON, para compararlo con su `gives`.
-priv fn outcome(case: std.json.Cursor, line: str) -> str fails { std.json.Bad, Unreadable } {
+priv fn given_of(case: std.json.Cursor, line: str) -> str fails { std.json.Bad, Unreadable } {
     match case.field("check")?.as_str()? {
         "read" => { let _ = again(case.field("as")?.as_str()?, line)?; "\"ok\"" },
         "greet" => {
             let terms = case.field("given")?.decode<Terms>()?
-            write(greet(read<Hello>(line)?, terms))
+            write(greet(read<Hello>(line)?, terms))?
         },
         "command" => std.json.encode(react(case.field("given")?.decode<Receiver>()?, read<ToAdapter>(line)?)),
+        "send" => std.json.encode(may_send(case.field("given")?.decode<Noted>()?, read<ToAdapter>(line)?)),
         "event" => std.json.encode(accept_event(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
         "request" => std.json.encode(accept_request(read<Sealed>(line)?)),
         other => "no hay una prueba $other",
@@ -33,7 +38,7 @@ priv fn kind_of(case: std.json.Cursor) -> str fails { std.json.Bad } {
     match case.field("check")?.as_str()? {
         "read" => case.field("as")?.as_str()?,
         "greet" => "hello",
-        "command" => "to_adapter",
+        "command" | "send" => "to_adapter",
         _ => "sealed",
     }
 }
@@ -64,12 +69,18 @@ priv fn wrong(text: str) -> Option<str> fails { std.json.Bad, std.Malformed } {
     let bytes = std.bytes.of_str(text)
     let case = std.json.Cursor.new(bytes.view_of())
     let name = case.field("case")?.as_str()?
+    if case.field("check")?.as_str()? == "exit" {
+        let given = case.field("given")?.decode<Stuck>()?
+        let way = std.json.encode(way_out(given.command, given.create))
+        let expected = std.text.from_utf8_slice(case.field("gives")?.raw()?)?
+        return if way == expected { .None } else { .Some("$name: dio $way") }
+    }
     let line = match case.opt_str("line")? {
         .Some(said) => said.clone(),
         .None => std.text.from_utf8_slice(case.field("message")?.raw()?)?,
     }
     let expected = std.text.from_utf8_slice(case.field("gives")?.raw()?)?
-    let got = outcome(case, line) catch {
+    let got = given_of(case, line) catch {
         Unreadable { field, .. } => "{\"unreadable\":${std.json.encode(field)}}",
         _ => ?,
     }
@@ -100,4 +111,11 @@ test "los casos compartidos" {
     }
     assert ran > 200
     assert failed == ""
+}
+
+test "no se escribe algo que del otro lado no se lee" {
+    let big = write<ToAdapter>(.Welcome { v: .V1, host_epoch: 9_007_199_254_740_992, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
+    assert big == "no: host_epoch"
+    let fits = write<ToAdapter>(.Welcome { v: .V1, host_epoch: 9_007_199_254_740_991, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
+    assert fits == "{\"type\":\"welcome\",\"v\":1,\"host_epoch\":9007199254740991}"
 }

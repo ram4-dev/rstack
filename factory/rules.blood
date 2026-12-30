@@ -22,13 +22,26 @@ priv fn plain<W: std.Json>(word: W) -> str {
     quoted[1..quoted.len() - 1].clone()
 }
 
-priv fn offer<C: std.Json, F: std.Json>(mut has: Vec<str>, name: PortName, port: Option<Port<C, F>>, knows_facts: bool) {
+/// Los hechos de un puerto que son sí o no. `None`: no los sabe.
+@derive(Copy)
+priv struct Promises { priv remembers: bool = false, priv shared_epoch: bool = false }
+
+priv fn offer<C: std.Json, F: std.Json>(mut has: Vec<str>, name: PortName, port: Option<Port<C, F>>, promises: Option<Promises>) {
     let .Some(p) = port else { return }
     let speaks = name.version()
     if p.major != speaks.0 || p.minor > speaks.1 { return }
     has.push(name.word())
-    if knows_facts { has.push("${name.word()}:facts") }
+    if promises is .Some(facts) {
+        has.push("${name.word()}:facts")
+        if facts.remembers { has.push("${name.word()}:remembers") }
+        if facts.shared_epoch { has.push("${name.word()}:shared_epoch") }
+    }
     for each in p.capabilities { has.push("${name.word()}:${plain(each)}") }
+}
+priv fn promised<C>(port: Option<Port<C, Option<Facts>>>) -> Option<Promises> {
+    let .Some(p) = port else { return .None }
+    let .Some(f) = p.facts else { return .None }
+    .Some(Promises { remembers: f.remembers, shared_epoch: f.shared_epoch })
 }
 
 /// Lo que un adaptador ofrece y acá se habla: `execution/1`, `execution/1:continue`. Un puerto con otra versión mayor,
@@ -36,13 +49,17 @@ priv fn offer<C: std.Json, F: std.Json>(mut has: Vec<str>, name: PortName, port:
 pub fn Hello.offers(h: Hello) -> Vec<str> {
     let .Hello { ports, .. } = h
     let has: Vec<str> = []
-    offer(mut has, .Execution, ports.execution, match ports.execution { .Some(p) => p.facts.is_some(), .None => false })
-    offer(mut has, .Machines, ports.machines, true)
-    offer(mut has, .Scm, ports.scm, match ports.scm { .Some(p) => p.facts.is_some(), .None => false })
-    offer(mut has, .Checks, ports.checks, match ports.checks { .Some(p) => p.facts.is_some(), .None => false })
-    offer(mut has, .Human, ports.human, match ports.human { .Some(p) => p.facts.is_some(), .None => false })
-    offer(mut has, .Usage, ports.usage, true)
-    offer(mut has, .Triggers, ports.triggers, true)
+    let execution: Option<Promises> = match ports.execution {
+        .Some(p) => match p.facts { .Some(f) => .Some(Promises { remembers: f.remembers, shared_epoch: f.shared_epoch }), .None => .None },
+        .None => .None,
+    }
+    offer(mut has, .Execution, ports.execution, execution)
+    offer(mut has, .Machines, ports.machines, .Some(Promises {}))
+    offer(mut has, .Scm, ports.scm, promised(ports.scm))
+    offer(mut has, .Checks, ports.checks, promised(ports.checks))
+    offer(mut has, .Human, ports.human, promised(ports.human))
+    offer(mut has, .Usage, ports.usage, .Some(Promises {}))
+    offer(mut has, .Triggers, ports.triggers, .Some(Promises {}))
     has
 }
 
@@ -56,10 +73,11 @@ priv fn permitted(offers: Vec<str>, allowed: Vec<PortName>) -> Vec<str> {
 }
 
 /// Con qué se contesta un saludo. `needs`: lo que exigen los workflows configurados, con las palabras de `offers`.
-/// `allowed`: los puertos que la config le permite; uno que ofrezca de más no cuenta.
+/// `allowed`: los puertos que la config le permite; uno que ofrezca de más no cuenta. `real`: hay algo de verdad en
+/// juego, no una prueba.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-pub struct Terms { pub needs: Vec<str>, pub allowed: Vec<PortName>, pub host_epoch: u64 }
+pub struct Terms { pub needs: Vec<str>, pub allowed: Vec<PortName>, pub real: bool, pub host_epoch: u64 }
 
 /// Contesta el saludo.
 pub fn greet(hello: Hello, terms: Terms) -> ToAdapter {
@@ -67,6 +85,9 @@ pub fn greet(hello: Hello, terms: Terms) -> ToAdapter {
     let all = terms.needs.clone()
     // Sin sus hechos no se sabe qué puede contestar tras un corte: hacen falta aunque nadie los pida.
     for word in has { if !word.contains(":") { all.push("${word}:facts") } }
+    // Sin la época donde la vean todos, un host viejo sigue mandando.
+    let changes: [PortName; 4] = [.Execution, .Scm, .Checks, .Human]
+    if terms.real { for i in 0..4 { if has.contains(changes[i].word()) { all.push("${changes[i].word()}:shared_epoch") } } }
     let missing: Vec<Id> = []
     for need in all {
         let id = Id { text: need.clone() }
@@ -80,12 +101,12 @@ pub fn greet(hello: Hello, terms: Terms) -> ToAdapter {
 pub fn Command.needs_of(c: Command) -> Vec<str> {
     match c {
         .SessionCreate { workspace, .. } => if workspace.is_some() { ["execution/1", "execution/1:workspace"] } else { ["execution/1"] },
-        .TurnSubmit { turn, .. } => if turn > 1 { ["execution/1", "execution/1:continue"] } else { ["execution/1"] },
+        .TurnSubmit { turn, .. } => if turn.n > 1 { ["execution/1", "execution/1:continue"] } else { ["execution/1"] },
         .TurnInspect { .. } | .TurnCancel { .. } => ["execution/1"],
         .SessionArchive { .. } => ["execution/1", "execution/1:archive"],
         .MachinesObserve { .. } => ["machines/1"],
         .IssueRead { .. } | .ChangeRead { .. } => ["scm/1"],
-        .IssueComment { .. } => ["scm/1", "scm/1:comment"],
+        .IssueComment { .. } | .CommentRead { .. } => ["scm/1", "scm/1:comment"],
         .IssueLabel { .. } => ["scm/1", "scm/1:label"],
         .ChangeReady { .. } => ["scm/1", "scm/1:ready"],
         .BranchRead { .. } => ["scm/1", "scm/1:rules"],
@@ -93,7 +114,7 @@ pub fn Command.needs_of(c: Command) -> Vec<str> {
         .HumanAsk { kind, options, .. } => {
             let needs: Vec<str> = ["human/1"]
             if !options.is_empty() { needs.push("human/1:options") }
-            if kind == .Grant { needs.push("human/1:grant") }
+            if kind.only_person() { needs.push("human/1:grant") }
             needs
         },
         .HumanNotify { .. } | .HumanWithdraw { .. } => ["human/1"],
@@ -124,14 +145,27 @@ priv fn Command.effect(c: Command) -> Option<EffectName> {
         .HumanAsk { .. } => .Some(.HumanAsk),
         .HumanNotify { .. } => .Some(.HumanNotify),
         .HumanWithdraw { .. } => .Some(.HumanWithdraw),
-        .TurnInspect { .. } | .MachinesObserve { .. } | .IssueRead { .. } | .ChangeRead { .. } | .BranchRead { .. } => .None,
+        .TurnInspect { .. } | .MachinesObserve { .. } | .IssueRead { .. } | .CommentRead { .. } | .ChangeRead { .. } | .BranchRead { .. } => .None,
     }
 }
 
-/// Lo que a un adaptador le consta de un comando.
-@derive(Copy, Eq, Hash, Show, std.Json)
-@std.Json(rename_all: "snake_case")
-pub enum Record { Never, Started, Finished }
+/// Lo que no puede cambiar de un comando al repetirlo, resumido.
+pub fn fingerprint(expires_at_ms: u64, command: Command) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$expires_at_ms ${std.json.encode(command)}")))
+}
+
+/// Los que se pueden hacer dos veces sin daño: a lo sumo, un aviso repetido.
+pub fn EffectName.harmless(name: EffectName) -> bool {
+    match name {
+        .SessionArchive | .HumanAsk | .HumanNotify | .HumanWithdraw => true,
+        .SessionCreate | .TurnSubmit | .TurnCancel | .IssueComment | .IssueLabel | .ChangeReady | .CheckPublish => false,
+    }
+}
+
+/// Lo que un adaptador anotó de un comando. `sha256`: el `fingerprint` de lo que anotó.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
+pub enum Record { Never {}, Started { sha256: str }, Finished { sha256: str } }
 
 /// Un adaptador, ante un comando que le llega.
 @derive(std.Json)
@@ -144,14 +178,14 @@ pub struct Receiver {
     pub now_ms: u64,
     /// De sus hechos.
     pub idempotent: Vec<EffectName>,
-    /// Lo que le consta de este `command_id`. `None`: nada, porque no lleva registro.
+    /// Lo que anotó de este `command_id`. `None`: no lleva registro.
     pub record: Option<Record>,
 }
 
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Reaction {
-    /// Hacerlo, y contestar con lo que dé. Con un comando repetido, otra vez con el mismo `command_id`.
+    /// Hacerlo, y contestar con lo que dé. Si ya había empezado antes, o no se sabe, un fallo no prueba nada: `unknown`.
     Start {},
     /// Contestar otra vez el resultado anotado.
     Repeat {},
@@ -159,49 +193,115 @@ pub enum Reaction {
     Look {},
     /// Contestar `unknown`, sin hacer nada.
     Unknown {},
-    /// Contestar `none`, sin hacer nada: consta que no empezó.
+    /// Contestar `none`, y anotarlo como terminado: dicho eso, ese comando no empieza nunca más.
     None { why: Hindrance },
+    /// Ya se le mandó otra cosa con ese `command_id`. Es un error de quien manda: contestar `unknown` y avisar.
+    Conflict {},
 }
 
-/// Qué hace un adaptador con un comando. Se mira justo antes de empezar: en una cola, el tiempo pasa.
-/// `None`: no era un comando.
+/// Por qué no se puede hacer, mirando solo el comando: hoy, antes y después da lo mismo.
+priv fn Receiver.lasting(me: Receiver, command: Command) -> Option<Hindrance> {
+    for need in command.needs_of() { if !me.offers.contains(need) { return .Some(.Unsupported) } }
+    if command.names_only(me.adapter) { .None } else { .Some(.Invalid) }
+}
+/// Por qué no se puede empezar en este momento. No dice nada de lo que pasó antes.
+priv fn Receiver.passing(me: Receiver, host_epoch: u64, expires_at_ms: u64) -> Option<Hindrance> {
+    if host_epoch < me.epoch { return .Some(.StaleEpoch) }
+    if me.now_ms >= expires_at_ms { .Some(.Expired) } else { .None }
+}
+
+/// Qué hace un adaptador con un comando. Mira y anota en un solo paso, justo antes de empezar, y de a uno por
+/// `command_id`. Los mensajes pueden llegar repetidos y en cualquier orden. `None`: no era un comando.
 pub fn react(me: Receiver, message: ToAdapter) -> Option<Reaction> {
     let .Command { again, host_epoch, expires_at_ms, command, .. } = message else { return .None }
-    let offered = true
-    for need in command.needs_of() { if !me.offers.contains(need) { offered = false } }
-    let why: Option<Hindrance> = if host_epoch < me.epoch { .Some(.StaleEpoch) }
-        else if me.now_ms >= expires_at_ms { .Some(.Expired) }
-        else if !offered { .Some(.Unsupported) }
-        else if !command.names_only(me.adapter) { .Some(.Invalid) }
-        else { .None }
-    let start: Reaction = match why { .Some(w) => .None { why: w }, .None => .Start {} }
+    let never = me.lasting(command)
+    let why = if never.is_some() { never } else { me.passing(host_epoch, expires_at_ms) }
+    let first: Reaction = match why { .Some(w) => .None { why: w }, .None => .Start {} }
     // Mirar no cambia nada: «no pasó nada» es verdad aunque se haya mirado antes.
-    let .Some(name) = command.effect() else { return .Some(start) }
-    // La primera vez que se manda, a cualquiera le consta que no empezó.
-    let record: Option<Record> = if me.record.is_none() && !again { .Some(.Never) } else { me.record }
-    let safe = why.is_none() && me.idempotent.contains(name)
-    .Some(match record {
-        .Some(.Never) => start,
-        .Some(.Finished) => .Repeat {},
-        .Some(.Started) => if safe { .Start {} } else { .Look {} },
-        .None => if safe { .Start {} } else { .Unknown {} },
+    let .Some(name) = command.effect() else { return .Some(first) }
+    let safe = why.is_none() && (name.harmless() || me.idempotent.contains(name))
+    .Some(match me.record {
+        .None => {
+            if never is .Some(w) { return .Some(.None { why: w }) }
+            // `again: false` no prueba que sea el primero en llegar: solo que vale la pena empezar.
+            if safe || (why.is_none() && !again) { .Start {} } else { .Unknown {} }
+        },
+        .Some(.Never {}) => first,
+        .Some(.Started { sha256 }) => if sha256 != fingerprint(expires_at_ms, command) { .Conflict {} } else if safe { .Start {} } else { .Look {} },
+        .Some(.Finished { sha256 }) => if sha256 != fingerprint(expires_at_ms, command) { .Conflict {} } else { .Repeat {} },
     })
+}
+
+/// Cómo se sale de un `unknown`, una vez vencido el comando. Antes, se repite el mismo.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
+pub enum WayOut {
+    /// Mirar qué pasó.
+    Read { with: CommandName },
+    /// Mandar otro igual.
+    Another {},
+    /// No hay forma de averiguarlo.
+    Person {},
+}
+pub fn way_out(name: EffectName, create: Create) -> WayOut {
+    match name {
+        .SessionCreate => if create == .Inert { .Another {} } else { .Person {} },
+        .TurnSubmit | .TurnCancel => .Read { with: .TurnInspect },
+        .IssueComment => .Read { with: .CommentRead },
+        .IssueLabel => .Read { with: .IssueRead },
+        .ChangeReady | .CheckPublish => .Read { with: .ChangeRead },
+        .SessionArchive | .HumanAsk | .HumanNotify | .HumanWithdraw => .Another {},
+    }
 }
 
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
-pub struct Question { pub question_id: Id, pub kind: QuestionKind, pub options: Vec<Id> }
+pub struct Question {
+    pub question_id: Id,
+    pub kind: QuestionKind,
+    pub options: Vec<Id>,
+    /// Ya la contestó quien podía. Que la pregunta haya llegado no la contesta.
+    pub answered: bool,
+}
 
-/// Un comando que se mandó, con lo que hace falta para reconocer su respuesta.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Outcome { Done, None }
+
+/// Un comando que se anotó para mandar, con lo que hace falta para repetirlo y reconocer su respuesta.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Sent {
     pub command_id: Id,
     pub adapter: Id,
     pub command: CommandName,
-    /// Ya no se espera: ya se contestó, se retiró o se mandó otro en su lugar.
+    /// Su `fingerprint`.
+    pub sha256: str,
+    /// Ya se mandó, o pudo haberse mandado.
+    pub told: bool,
+    /// Lo que ya contestó. Un `unknown` no se anota: no cierra nada.
+    pub result: Option<Outcome>,
+    /// Se retiró, o se mandó otro en su lugar.
     pub replaced: bool,
     pub question: Option<Question>,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Noted { pub adapter: Id, pub sent: Vec<Sent> }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum MaySend { Ok, Unnoted, Conflict, Closed, NotAgain }
+
+/// Lo que mira el host antes de mandar un comando. Lo que no da `Ok` no sale.
+pub fn may_send(noted: Noted, message: ToAdapter) -> MaySend {
+    let .Command { command_id, again, expires_at_ms, command, .. } = message else { return .Unnoted }
+    // Si se corta entre mandar y anotar, el que sigue lo manda como nuevo, o con ese id manda otra cosa.
+    let .Some(at) = noted.sent.find_index { each => each.command_id == command_id } else { return .Unnoted }
+    let sent = noted.sent[at]
+    if sent.adapter != noted.adapter || sent.sha256 != fingerprint(expires_at_ms, command) { return .Conflict }
+    if sent.replaced || sent.result.is_some() { return .Closed }
+    if sent.told && !again { .NotAgain } else { .Ok }
 }
 
 /// Quién puede cada pedido. Un intento de la factory no puede ninguno.
@@ -219,14 +319,21 @@ pub fn QuestionKind.may(k: QuestionKind, who: ActorKind) -> bool {
     }
 }
 
+/// Si solo una persona puede contestar: entonces el adaptador tiene que poder comprobar quién contesta.
+priv fn QuestionKind.only_person(k: QuestionKind) -> bool { !k.may(.Agent) && !k.may(.Attempt) }
+
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum Verdict {
     Ok,
     /// Una sesión que creó un comando que ya no se espera, y que no es la de ningún intento: hay que limpiarla.
     Lost,
-    /// Contesta un comando que ya no se espera.
+    /// Contesta un comando que ya no se espera, o repite lo que ya dijo.
     Late,
+    /// Había dicho `none` y pasó: vale este. Hay que avisar, porque ese adaptador mintió.
+    Overrides,
+    /// Dice `none` y ya había dicho que pasó: vale lo anterior. Hay que avisar, porque ese adaptador mintió.
+    Contradicts,
     /// No ofreció ese puerto, o la config no se lo permite.
     WrongPort,
     StaleEpoch,
@@ -254,7 +361,7 @@ pub fn Event.port(e: Event) -> PortName {
     match e {
         .SessionCreated { .. } | .TurnSubmitted { .. } | .TurnStateSeen { .. } | .TurnChanged { .. } | .SessionArchived { .. } => .Execution,
         .MachinesObserved { .. } => .Machines,
-        .IssueSeen { .. } | .ChangeSeen { .. } | .BranchSeen { .. } | .ScmDone { .. } => .Scm,
+        .IssueSeen { .. } | .CommentSeen { .. } | .ChangeSeen { .. } | .BranchSeen { .. } | .ScmDone { .. } => .Scm,
         .CheckPublished { .. } => .Checks,
         .HumanDone { .. } | .HumanAnswered { .. } => .Human,
         .LimitsSeen { .. } => .Usage,
@@ -275,6 +382,7 @@ priv fn Event.answer(e: Event) -> Option<Answer> {
         .IssueSeen { .. } => [.IssueRead],
         .ChangeSeen { .. } => [.ChangeRead],
         .BranchSeen { .. } => [.BranchRead],
+        .CommentSeen { .. } => [.CommentRead],
         .ScmDone { .. } => [.IssueComment, .IssueLabel, .ChangeReady],
         .CheckPublished { .. } => [.CheckPublish],
         .HumanDone { .. } => [.HumanAsk, .HumanNotify, .HumanWithdraw],
@@ -284,7 +392,7 @@ priv fn Event.answer(e: Event) -> Option<Answer> {
     match e {
         .SessionCreated { command_id, .. } | .TurnSubmitted { command_id, .. } | .TurnStateSeen { command_id, .. }
         | .SessionArchived { command_id, .. } | .MachinesObserved { command_id, .. } | .IssueSeen { command_id, .. }
-        | .ChangeSeen { command_id, .. } | .BranchSeen { command_id, .. } | .ScmDone { command_id, .. }
+        | .ChangeSeen { command_id, .. } | .BranchSeen { command_id, .. } | .CommentSeen { command_id, .. } | .ScmDone { command_id, .. }
         | .CheckPublished { command_id, .. } | .HumanDone { command_id, .. } | .HumanAnswered { command_id, .. } =>
             .Some(Answer { command_id: command_id.clone(), to: move to }),
         .TurnChanged { .. } | .LimitsSeen { .. } | .ClockTick {} | .TriggerFired { .. } => .None,
@@ -335,7 +443,7 @@ priv fn TurnState.claims_more(s: TurnState, has: Vec<str>) -> bool {
     }
 }
 
-/// Una sesión que se aceptó, de qué intento es y cuál fue el último turno que se le mandó.
+/// Una sesión que se aceptó, de qué intento es y cuál fue el último turno que se le mandó: 0 si ninguno.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Session { pub session: Ref, pub attempt: Id, pub turn: u64 }
@@ -359,7 +467,38 @@ priv fn Known.session(k: Known, r#ref: Ref) -> Option<Session> {
     .None
 }
 
-/// Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. Lo que no da `Ok` no cambia una orden.
+/// Cómo salió un comando, según un evento que lo contesta. `None`: no se sabe.
+priv fn Event.outcome(e: Event) -> Option<Outcome> {
+    match e {
+        .SessionCreated { result: .Done { .. }, .. } | .TurnSubmitted { result: .Done { .. }, .. } | .TurnStateSeen { result: .Done { .. }, .. }
+        | .SessionArchived { result: .Done { .. }, .. } | .ScmDone { result: .Done { .. }, .. } | .CheckPublished { result: .Done { .. }, .. }
+        | .HumanDone { result: .Done { .. }, .. } => .Some(.Done),
+        .SessionCreated { result: .None { .. }, .. } | .TurnSubmitted { result: .None { .. }, .. } | .TurnStateSeen { result: .None { .. }, .. }
+        | .SessionArchived { result: .None { .. }, .. } | .ScmDone { result: .None { .. }, .. } | .CheckPublished { result: .None { .. }, .. }
+        | .HumanDone { result: .None { .. }, .. } => .Some(.None),
+        _ => .None,
+    }
+}
+/// Si es un `none` por algo del momento: sin memoria no prueba nada. Los que valen siempre son `Unsupported` e `Invalid`.
+priv fn Event.passing_none(e: Event) -> bool {
+    match e {
+        .SessionCreated { result: .None { why, .. }, .. } | .TurnSubmitted { result: .None { why, .. }, .. } | .SessionArchived { result: .None { why, .. }, .. }
+        | .ScmDone { result: .None { why, .. }, .. } | .CheckPublished { result: .None { why, .. }, .. } | .HumanDone { result: .None { why, .. }, .. } =>
+            why != .Unsupported && why != .Invalid,
+        .TurnStateSeen { result: .None { why, .. }, .. } => why != .Unsupported && why != .Invalid,
+        _ => false,
+    }
+}
+priv fn CommandName.is_effect(name: CommandName) -> bool {
+    match name {
+        .TurnInspect | .MachinesObserve | .IssueRead | .CommentRead | .ChangeRead | .BranchRead => false,
+        .SessionCreate | .TurnSubmit | .TurnCancel | .SessionArchive | .IssueComment | .IssueLabel | .ChangeReady
+        | .CheckPublish | .HumanAsk | .HumanNotify | .HumanWithdraw => true,
+    }
+}
+
+/// Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. Lo que no da `Ok` u `Overrides` no cambia
+/// una orden.
 pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
     let .Event { adapter, told: .Event { host_epoch, event, .. }, .. } = sealed else { return .Unasked }
     let has = permitted(known.offers, known.allowed)
@@ -372,21 +511,41 @@ pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
         // Avisa cómo va un turno que se mandó. Lo demás solo se dice cuando se pregunta.
         if state is .Absent {} | .Shared { .. } { return .Unasked }
         let .Some(own) = known.session(session) else { return .WrongSession }
-        return if own.attempt == attempt && turn >= 1 && turn <= own.turn { .Ok } else { .WrongSession }
+        return if own.attempt == attempt && turn.n <= own.turn { .Ok } else { .WrongSession }
     }
     let .Some(answer) = event.answer() else { return .Ok }
     let .Some(at) = known.sent.find_index { each => each.command_id == answer.command_id && each.adapter == adapter } else { return .Unasked }
     let sent = known.sent[at]
     if !answer.to.contains(sent.command) { return .Unasked }
-    if event is .SessionCreated { result: .Done { value }, .. } {
-        let is_known = known.session(value.session).is_some()
-        // Una que ya se aceptó no está perdida, y limpiarla frenaría trabajo.
-        if sent.replaced { return if is_known { .Late } else { .Lost } }
-        return if is_known { .WrongSession } else { .Ok }
+    if event is .HumanAnswered { question_id, option, by, .. } {
+        let .Some(question) = sent.question else { return .Unasked }
+        if question.question_id != question_id { return .Unasked }
+        // Si se preguntó otra vez con otro comando, sigue siendo la misma pregunta.
+        let open = false
+        for each in known.sent {
+            if each.adapter == adapter && !each.replaced && each.question is .Some(q) && q.question_id == question_id && !q.answered { open = true }
+        }
+        if !open { return .Late }
+        if question.kind.only_person() && !has.contains("human/1:grant") { return .Undeclared }
+        if !question.kind.may(by.kind) { return .NotAllowed }
+        if option is .Some(picked) && !question.options.contains(picked) { return .NotAnOption }
+        return .Ok
     }
-    if sent.replaced { return .Late }
+    let outcome = event.outcome()
+    let changes = sent.command.is_effect()
+    if changes && event.passing_none() && !has.contains("${event.port().word()}:remembers") { return .Undeclared }
+    if changes && outcome == .Some(.None) && sent.result == .Some(.Done) { return .Contradicts }
     // No frenarse contesta a un pedido de frenar: sin él, el turno está corriendo.
     if event is .TurnStateSeen { result: .Done { value: .Shared { .. } }, .. } && sent.command != .TurnCancel { return .Unasked }
+    let closed = sent.replaced || sent.result.is_some()
+    if event is .SessionCreated { result: .Done { value }, .. } {
+        // Una que ya se aceptó no está perdida, y limpiarla frenaría trabajo.
+        if known.session(value.session).is_some() { return if closed { .Late } else { .WrongSession } }
+        if sent.result == .Some(.None) { return .Overrides }
+        return if closed { .Lost } else { .Ok }
+    }
+    if changes && outcome == .Some(.Done) && sent.result == .Some(.None) { return .Overrides }
+    if closed { return .Late }
     if event is .MachinesObserved { result: .Done { value }, .. } {
         for machine in value.machines {
             let .Some(there) = machine.occupancy else { continue }
@@ -396,11 +555,5 @@ pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
             }
         }
     }
-    let .HumanAnswered { question_id, option, by, .. } = event else { return .Ok }
-    let .Some(question) = sent.question else { return .Unasked }
-    if question.question_id != question_id { return .Unasked }
-    if question.kind == .Grant && !has.contains("human/1:grant") { return .Undeclared }
-    if !question.kind.may(by.kind) { return .NotAllowed }
-    if option is .Some(picked) && !question.options.contains(picked) { return .NotAnOption }
     .Ok
 }

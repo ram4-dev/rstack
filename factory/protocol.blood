@@ -46,19 +46,31 @@ pub enum EffectName {
     @std.Json(rename: "human.withdraw") HumanWithdraw,
 }
 
-/// Lo que un adaptador promete y cambia qué puede contestar cuando le repiten un comando.
+/// El puerto de cada uno.
+pub fn EffectName.port(name: EffectName) -> PortName {
+    match name {
+        .SessionCreate | .TurnSubmit | .TurnCancel | .SessionArchive => .Execution,
+        .IssueComment | .IssueLabel | .ChangeReady => .Scm,
+        .CheckPublish => .Checks,
+        .HumanAsk | .HumanNotify | .HumanWithdraw => .Human,
+    }
+}
+
+/// Lo que un adaptador promete de un puerto, y cambia qué puede contestar tras un corte.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Facts {
     /// Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta.
     pub remembers: bool,
-    /// Los que, repetidos con el mismo `command_id`, entran una sola vez.
+    /// Guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo.
+    pub shared_epoch: bool,
+    /// Los que, repetidos con el mismo `command_id`, entran una sola vez. Solo de ese puerto, y una vez cada uno.
     pub idempotent: Vec<EffectName>,
 }
 /// Los de `execution`, que además dice qué es crear.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
-pub struct ExecutionFacts { pub create: Create, pub remembers: bool, pub idempotent: Vec<EffectName> }
+pub struct ExecutionFacts { pub create: Create, pub remembers: bool, pub shared_epoch: bool, pub idempotent: Vec<EffectName> }
 
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
@@ -132,7 +144,7 @@ pub enum Refusal {
     Moved,
 }
 
-/// `None`: consta que no pasó nada. `Unknown`: no se sabe, y obliga a mirar antes de pedir otra cosa.
+/// `None`: consta que no pasó nada, y que ese comando ya no va a empezar. `Unknown`: no se sabe. No cierra el comando.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "effect", rename_all: "snake_case", deny_unknown_fields)
 pub enum Effect<T, W> { Done { value: T }, None { why: W, detail: str }, Unknown { detail: str } }
@@ -148,13 +160,14 @@ pub struct Field { pub name: Id, pub value: str }
 @std.Json(deny_unknown_fields)
 pub struct Assignment { pub template: Id, pub fields: Vec<Field>, pub text: str, pub sha256: Sha256 }
 
-@derive(Copy, Eq, Hash, Show, std.Json)
+/// Cada cuenta que no se informe es `None`.
+@derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Usage {
-    pub input: u64,
-    pub output: u64,
-    pub cache_read: u64,
-    pub cache_write: u64,
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
     pub cost_usd_micro: Option<u64>,
     pub estimated: bool,
 }
@@ -177,7 +190,7 @@ pub enum Stopper { Factory, Other }
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
 pub enum TurnState {
-    /// Consta que el envío nunca entró.
+    /// Consta que el envío no entró y ya no puede entrar.
     Absent {},
     Queued {},
     Running {},
@@ -321,6 +334,9 @@ pub struct BranchRules {
 }
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
+pub struct Comment { pub found: bool, pub url: Option<str> }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
 pub struct Written { pub url: Option<str> }
 
 // ─── checks: publicar lo que la factory ya decidió ───────────────────────────────────────────────────────────────
@@ -369,11 +385,11 @@ pub enum Command {
     SessionCreate { attempt: Id, machine: Ref, role: Id, model: Model, workspace: Option<Workspace> },
     /// El turno 1 estrena la sesión; los demás la continúan.
     @std.Json(rename: "turn.submit")
-    TurnSubmit { attempt: Id, turn: u64, session: Ref, assignment: Assignment },
+    TurnSubmit { attempt: Id, turn: Turn, session: Ref, assignment: Assignment },
     @std.Json(rename: "turn.inspect")
-    TurnInspect { attempt: Id, turn: u64, session: Ref },
+    TurnInspect { attempt: Id, turn: Turn, session: Ref },
     @std.Json(rename: "turn.cancel")
-    TurnCancel { attempt: Id, turn: u64, session: Ref },
+    TurnCancel { attempt: Id, turn: Turn, session: Ref },
     @std.Json(rename: "session.archive")
     SessionArchive { session: Ref },
     @std.Json(rename: "machines.observe")
@@ -383,6 +399,9 @@ pub enum Command {
     /// `mark` va escondida en el comentario: con ella se ve si ya está.
     @std.Json(rename: "issue.comment")
     IssueComment { repo: Id, number: u64, mark: Id, text: str },
+    /// Busca un comentario por su marca.
+    @std.Json(rename: "comment.read")
+    CommentRead { repo: Id, number: u64, mark: Id },
     @std.Json(rename: "issue.label")
     IssueLabel { repo: Id, number: u64, add: Vec<Id>, remove: Vec<Id> },
     @std.Json(rename: "change.read")
@@ -396,6 +415,7 @@ pub enum Command {
     /// `remind_after_ms`: pasado ese tiempo se recuerda. La orden sigue bloqueada: el silencio nunca es un sí.
     @std.Json(rename: "human.ask")
     HumanAsk {
+        /// Preguntar otra vez con el mismo no muestra otra pregunta.
         question_id: Id,
         order: Id,
         issue: Option<IssueRef>,
@@ -421,6 +441,7 @@ pub enum CommandName {
     @std.Json(rename: "machines.observe") MachinesObserve,
     @std.Json(rename: "issue.read") IssueRead,
     @std.Json(rename: "issue.comment") IssueComment,
+    @std.Json(rename: "comment.read") CommentRead,
     @std.Json(rename: "issue.label") IssueLabel,
     @std.Json(rename: "change.read") ChangeRead,
     @std.Json(rename: "change.ready") ChangeReady,
@@ -446,7 +467,7 @@ pub enum Event {
     TurnStateSeen { command_id: Id, result: Effect<TurnState, Hindrance> },
     /// Un aviso que nadie pidió.
     @std.Json(rename: "turn.changed")
-    TurnChanged { attempt: Id, turn: u64, session: Ref, state: TurnState },
+    TurnChanged { attempt: Id, turn: Turn, session: Ref, state: TurnState },
     @std.Json(rename: "session.archived")
     SessionArchived { command_id: Id, result: Effect<Nothing, Refusal> },
     @std.Json(rename: "machines.observed")
@@ -457,6 +478,8 @@ pub enum Event {
     ChangeSeen { command_id: Id, result: Effect<Change, Refusal> },
     @std.Json(rename: "branch.seen")
     BranchSeen { command_id: Id, result: Effect<BranchRules, Refusal> },
+    @std.Json(rename: "comment.seen")
+    CommentSeen { command_id: Id, result: Effect<Comment, Refusal> },
     /// Contesta a los de `scm` que escriben.
     @std.Json(rename: "scm.done")
     ScmDone { command_id: Id, result: Effect<Written, Refusal> },
@@ -584,7 +607,16 @@ pub enum Sealed {
     Request { v: One, actor: Actor, seen_at_ms: u64, asked: RequestEnvelope },
 }
 
-impl Message for Hello { fn problem(_x: Self) -> Option<str> { .None } }
+impl Message for Hello {
+    fn problem(x: Self) -> Option<str> {
+        let .Hello { ports, .. } = x
+        let good = (match ports.execution { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Execution), .None => true }, .None => true })
+            && (match ports.scm { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Scm), .None => true }, .None => true })
+            && (match ports.checks { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Checks), .None => true }, .None => true })
+            && (match ports.human { .Some(p) => match p.facts { .Some(f) => only(f.idempotent, .Human), .None => true }, .None => true })
+        if good { .None } else { .Some("idempotent") }
+    }
+}
 impl Message for EventEnvelope { fn problem(_x: Self) -> Option<str> { .None } }
 impl Message for RequestEnvelope { fn problem(_x: Self) -> Option<str> { .None } }
 impl Message for Sealed { fn problem(_x: Self) -> Option<str> { .None } }
@@ -595,6 +627,13 @@ impl Message for ToAdapter {
             _ => .None,
         }
     }
+}
+
+/// Si todos son de ese puerto, y están una vez cada uno.
+priv fn only(names: Vec<EffectName>, port: PortName) -> bool {
+    let seen: Set<EffectName> = Set.new()
+    for name in names { if name.port() != port || !seen.insert(name) { return false } }
+    true
 }
 
 priv fn Assignment.problem(a: Assignment) -> Option<str> {

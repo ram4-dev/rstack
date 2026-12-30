@@ -18,12 +18,12 @@ import {
 	type SealedRequest,
 	ToAdapter,
 } from "../protocol.ts";
-import { acceptEvent, acceptRequest, greet, MAY, react } from "../rules.ts";
+import { acceptEvent, acceptRequest, greet, HARMLESS, MAY, maySend, react, wayOut } from "../rules.ts";
 import { read, type Shape, Unreadable, write } from "../wire.ts";
 
 type Case = {
 	case: string;
-	check: "read" | "greet" | "command" | "event" | "request";
+	check: "read" | "greet" | "send" | "command" | "exit" | "event" | "request";
 	/** Qué se lee, en `read`. */
 	as?: keyof typeof SHAPES;
 	/** Lo que ya se sabe de quien manda. */
@@ -38,7 +38,7 @@ type Case = {
 	gives: unknown;
 };
 const SHAPES = { hello: Hello, to_adapter: ToAdapter, event: EventEnvelope, request: RequestEnvelope, sealed: Sealed };
-const KINDS = { greet: "hello", command: "to_adapter", event: "sealed", request: "sealed" } as const;
+const KINDS = { greet: "hello", send: "to_adapter", command: "to_adapter", event: "sealed", request: "sealed" } as const;
 
 const root = new URL("../../protocol/casos/", import.meta.url);
 const files = readdirSync(root).map((file) => ({
@@ -53,6 +53,10 @@ function outcome({ check, given }: Case, message: unknown): unknown {
 			return "ok";
 		case "greet":
 			return greet(message as Hello, given);
+		case "send":
+			return maySend(given, message as CommandEnvelope);
+		case "exit":
+			return wayOut(given.command, given.create);
 		case "command":
 			return react(given, message as CommandEnvelope);
 		case "event":
@@ -69,6 +73,10 @@ for (const { file, lines } of files)
 			it(each.case, () => {
 				// El caso ya está escrito como se escribe un mensaje: comparar textos compara lo que viaja.
 				assert.equal(JSON.stringify(each), text);
+				if (each.check === "exit") {
+					assert.equal(JSON.stringify(outcome(each, undefined)), JSON.stringify(each.gives));
+					return;
+				}
 				const shape = SHAPES[each.check === "read" ? each.as! : KINDS[each.check]] as Shape<unknown>;
 				const line = each.line ?? JSON.stringify(each.message);
 				let message: unknown;
@@ -116,6 +124,8 @@ describe("los casos alcanzan", () => {
 			"repetido y vencido",
 			"repetido por un host nuevo",
 			"repetido por un host viejo",
+			"la primera copia llega última, y vencida",
+			"la primera copia llega última, y de un host viejo",
 		];
 		const names = cases.map((each) => each.case);
 		for (const type of types(COMMANDS))
@@ -126,10 +136,23 @@ describe("los casos alcanzan", () => {
 						`falta ${type} · ${moment} · ${who}`,
 					);
 	});
-	it("ningún caso contesta «no pasó nada» de algo que pudo haber empezado", () => {
-		for (const { case: name, check, given, message, gives } of cases)
-			if (check === "command" && (gives as { do: string }).do === "none" && (EFFECTS as readonly string[]).includes(message.command.type))
-				assert.ok(given.record === "never" || (given.record === null && !message.again), name);
+	it("sin memoria, ningún «no pasó nada» de algo que cambia depende del momento", () => {
+		for (const { case: name, check, given, message, gives } of cases) {
+			const { do: does, why } = gives as { do?: string; why?: string };
+			if (check !== "command" || does !== "none" || !(EFFECTS as readonly string[]).includes(message.command.type)) continue;
+			if (given.record === null) assert.ok(why === "unsupported" || why === "invalid", name);
+			else assert.equal(given.record.is, "never", name);
+		}
+	});
+	it("de cada comando que cambia algo se sabe cómo salir de un unknown, y el README lo dice", () => {
+		const readme = readFileSync(new URL("../../protocol/README.md", import.meta.url), "utf8");
+		for (const type of EFFECTS) {
+			const row = readme.split("\n").find((line) => line.startsWith("|") && line.includes(`\`${type}\``) && line.includes("→"));
+			assert.ok(row, `falta la salida de ${type}`);
+			const way = wayOut(type, "inert");
+			assert.equal(way.do === "another", HARMLESS.includes(type) || type === "session.create", type);
+			assert.ok(row.includes(way.do === "read" ? `\`${way.with}\`` : "→ Mandar otro"), `${type}: ${row}`);
+		}
 	});
 	it("cada fila de quién puede qué tiene uno que puede y uno que no", () => {
 		for (const row of Object.keys(MAY)) {
@@ -144,6 +167,20 @@ describe("los casos alcanzan", () => {
 			assert.ok(verdicts.includes("ok") && verdicts.includes("not_allowed"), row);
 		}
 	});
+});
+
+it("no se escribe algo que del otro lado no se lee", () => {
+	const good = cases.find((each) => each.case === "un evento")!.message;
+	const refuses = (message: unknown, field: string) =>
+		assert.throws(() => write(EventEnvelope, message as EventEnvelope), (error) => error instanceof Unreadable && error.field === field);
+	write(EventEnvelope, good);
+	refuses({ ...good, color: "rojo" }, "color");
+	refuses({ ...good, at_ms: 1.5 }, "at_ms");
+	refuses({ ...good, event_id: "\ud83d" }, "");
+	refuses({ ...good, ext: { a: 0.1, b: { c: [[[]]], d: "\ud83d" } } }, "");
+	let deep: unknown = 1;
+	for (let i = 0; i < 40; i++) deep = [deep];
+	refuses({ ...good, ext: { deep } }, "");
 });
 
 it("los tipos del núcleo no nombran ningún harness, servicio ni producto", () => {

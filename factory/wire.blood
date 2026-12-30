@@ -4,7 +4,6 @@ namespace factory
 
 /// El mayor entero que las dos puntas leen igual: el de JavaScript.
 priv const MAX_NUMBER: u64 = 9_007_199_254_740_991
-priv const MAX_NUMBER_F: f64 = 9007199254740991.0
 priv const MAX_DEPTH: u64 = 32
 
 priv fn is_hex(text: str) -> bool {
@@ -75,6 +74,78 @@ impl std.Json for One {
     fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "1", found: .Missing } }
 }
 
+/// Un número de turno: el primero es 1.
+@derive(Copy, Eq, Hash, Show)
+pub struct Turn { pub n: u64 }
+
+impl std.Json for Turn {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.n, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let from = at
+        let n = std.Json.from_json<u64>(bytes, mut at)?
+        if n == 0 { fail std.json.Bad { at: from, expected: "un entero desde 1", found: .Number } }
+        Turn { n }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json<Turn>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "un entero desde 1", found: .Missing } }
+}
+
+/// Un número escrito, como sus cifras y su exponente: `1.50` y `15e-1` son iguales.
+@derive(Eq)
+priv struct Decimal { priv negative: bool, priv digits: str, priv exponent: i64 }
+
+priv fn Decimal.of(token: str) -> Option<Decimal> {
+    let digits = ""
+    let negative = false
+    let point = false
+    let part: i64 = 0
+    let at: u64 = 0
+    let exponent: i64 = 0
+    for b in std.bytes.of_str(token) {
+        at += 1
+        if b == '-' { negative = true; continue }
+        if b == '.' { point = true; continue }
+        if b == 'e' || b == 'E' {
+            let below = false
+            let seen: u64 = 0
+            for i in at..token.len() {
+                let c = token.byte(i)
+                if c == '-' { below = true; continue }
+                if c == '+' || (c == '0' && seen == 0) { continue }
+                seen += 1
+                // Ningún número que se pueda guardar tiene un exponente así.
+                if seen > 6 { return if trim_zeros(digits).is_empty() { .Some(Decimal { negative: false, digits: "", exponent: 0 }) } else { .None } }
+                exponent = exponent * 10 + (c - '0').to_i64()
+            }
+            if below { exponent = -exponent }
+            break
+        }
+        if point { part += 1 }
+        digits.push_byte(b & 127)
+    }
+    let kept = trim_zeros(digits)
+    if kept.is_empty() { return .Some(Decimal { negative: false, digits: "", exponent: 0 }) }
+    let tail: i64 = 0
+    while digits.byte(digits.len() - 1 - tail.to_u64()) == '0' { tail += 1 }
+    .Some(Decimal { negative, digits: kept, exponent: exponent - part + tail })
+}
+/// Sin los ceros de las puntas.
+priv fn trim_zeros(s: str) -> str {
+    let from: u64 = 0
+    let until = s.len()
+    while from < until && s.byte(from) == '0' { from += 1 }
+    while until > from && s.byte(until - 1) == '0' { until -= 1 }
+    s[from..until].clone()
+}
+
+/// Si las dos puntas pueden guardar ese número y volver a escribir el mismo.
+priv fn survives(token: str, value: std.json.Value) -> bool {
+    let .Some(x) = value.as_f64() else { return false }
+    let .Some(told) = Decimal.of(token) else { return false }
+    let .Some(kept) = Decimal.of("$x") else { return false }
+    told == kept
+}
+
 /// Por qué no se leyó. `field`: dónde está el problema, sin su ruta; vacío, el mensaje entero.
 @derive(Eq, Show)
 pub struct Unreadable { pub field: str, pub expected: str }
@@ -86,8 +157,7 @@ priv fn scan(v: std.json.Value, field: str, ext: bool) fails { Unreadable } {
     match v {
         .Number { value } => {
             let fits = if ext {
-                let x = v.as_f64() ?? (MAX_NUMBER_F * 2.0)
-                x <= MAX_NUMBER_F && x >= -MAX_NUMBER_F
+                survives(value.text, v)
             } else {
                 (v.as_u64() ?? (MAX_NUMBER + 1)) <= MAX_NUMBER && !value.text.contains(".")
             }
@@ -130,8 +200,9 @@ pub trait Message { fn problem(x: Self) -> Option<str> }
 /// El mensaje de una línea.
 pub fn read<T: std.Json + Message>(line: str) -> T fails { Unreadable } {
     try {
-        let doc = std.json.Doc.parse_with(line, .{ max_depth: MAX_DEPTH, surrogates: .Reject })?
-        let told = doc.to_value()
+        let _ = std.json.Doc.parse_with(line, .{ max_depth: MAX_DEPTH, surrogates: .Reject })?
+        // Aparte: `Doc` redondea los números, y acá hace falta su texto.
+        let told = std.json.Value.parse(line)?
         scan(told, "", false)?
         let message = std.json.decode<T>(line)?
         if message.problem() is .Some(field) { fail not_read(field, "algo que coincida") }
@@ -143,5 +214,9 @@ pub fn read<T: std.Json + Message>(line: str) -> T fails { Unreadable } {
     }
 }
 
-/// La línea de un mensaje, sin su fin de línea.
-pub fn write<T: std.Json + Message>(message: T) -> str { std.json.encode(message) }
+/// La línea de un mensaje, sin su fin de línea. Falla antes de mandar algo que del otro lado no se lea.
+pub fn write<T: std.Json + Message>(message: T) -> str fails { Unreadable } {
+    let line = std.json.encode(message)
+    let _ = read<T>(line)?
+    line
+}

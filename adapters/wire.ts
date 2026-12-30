@@ -112,11 +112,26 @@ export const one: Shape<1> = (value, field) => {
 	if (value !== 1) throw new Unreadable(field, "1");
 	return value;
 };
+export const fromOne: Shape<number> = (value, field) => {
+	if (whole(value, field) === 0) throw new Unreadable(field, "un entero desde 1");
+	return value as number;
+};
 /** Lo de un tercero: se conserva y no se mira. */
 export const extra: Shape<Record<string, unknown>> = (value, field) => {
 	if (!isObject(value)) throw new Unreadable(field, "un objeto");
 	return value;
 };
+
+/** Un número escrito, como sus cifras y su exponente: `1.50` y `15e-1` son iguales. */
+function decimal(token: string): string {
+	const [, sign, whole, part = "", exponent = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([-+]?\d+))?$/.exec(token) ?? [];
+	if (whole === undefined) return "";
+	const digits = (whole + part).replace(/^0+/, "");
+	const kept = digits.replace(/0+$/, "");
+	return kept === "" ? "0" : `${sign}${kept}e${Number(exponent) - part.length + digits.length - kept.length}`;
+}
+/** Si las dos puntas pueden guardar ese número y volver a escribir el mismo. */
+const survives = (token: string) => decimal(String(Number(token))) === decimal(token);
 
 const TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|[{}[\],:]|[^\s{}[\],:"]+/g;
 
@@ -139,8 +154,8 @@ function scan(line: string): void {
 			last = JSON.parse(token) as string;
 			if (!last.isWellFormed()) throw new Unreadable("", "texto Unicode bien formado");
 		} else if (/^[-\d]/.test(token)) {
-			const fits = Math.abs(Number(token)) <= MAX_NUMBER && (at?.ext === true || /^\d+$/.test(token));
-			if (!fits) throw new Unreadable(at?.key ?? "", "un entero desde 0");
+			const fits = at?.ext === true ? survives(token) : /^\d+$/.test(token) && Number(token) <= MAX_NUMBER;
+			if (!fits) throw new Unreadable(at?.key ?? "", at?.ext ? "un número que no pierda cifras" : "un entero desde 0");
 		}
 	}
 }
