@@ -1,0 +1,46 @@
+namespace factory.skeleton.tests
+
+/// Con `capacity: 1` la regla se cumple; con 2 entran dos y la exploración tiene que encontrarlo.
+@derive(Copy)
+struct SlotModel { processes: u64 = 3, capacity: u64 = 1 }
+
+impl verify.Model<factory.skeleton.Slot, factory.skeleton.Move> for SlotModel {
+    fn init(m: Self, mut out: Vec<factory.skeleton.Slot>) { out.push(factory.skeleton.Slot.new(m.processes)) }
+    fn actions(m: Self, s: factory.skeleton.Slot, mut out: Vec<factory.skeleton.Move>) {
+        if s.apply(.Enter, m.capacity) is .Some(_) { out.push(.Enter) }
+        if s.apply(.Leave, m.capacity) is .Some(_) { out.push(.Leave) }
+    }
+    fn step(m: Self, s: factory.skeleton.Slot, a: factory.skeleton.Move) -> Option<factory.skeleton.Slot> {
+        s.apply(a, m.capacity)
+    }
+    fn check(_m: Self, s: factory.skeleton.Slot, mut broken: Vec<verify.FailureId>) {
+        if s.inside > 1 { broken.push(verify.FailureId.invariant("slot", .Custom("two_inside"))) }
+    }
+}
+
+impl verify.Named<factory.skeleton.Move> for SlotModel {
+    fn action_name(_m: Self, a: factory.skeleton.Move) -> str {
+        match a { .Enter => "enter", .Leave => "leave" }
+    }
+}
+
+test "el segundo espera a que salga el primero" {
+    let .Some(taken) = factory.skeleton.Slot.new(2).apply(.Enter, 1) else { assert false; return }
+    assert taken.apply(.Enter, 1) is .None
+    let .Some(free) = taken.apply(.Leave, 1) else { assert false; return }
+    assert free.apply(.Enter, 1) is .Some(_)
+}
+
+@tag("formal")
+test "la exploración cierra y nunca hay dos adentro" {
+    // `explore` exige `Proved`: si un límite corta el recorrido, da `Bounded` y el test falla.
+    let space = verify.spec<SlotModel, factory.skeleton.Slot, factory.skeleton.Move>(SlotModel {}).explore(.{ name: "slot" })
+    assert space.states_len() == 7
+}
+
+@tag("formal")
+test "la exploración encuentra el cupo mal puesto" {
+    let broken = verify.spec<SlotModel, factory.skeleton.Slot, factory.skeleton.Move>(SlotModel { capacity: 2 })
+    let found = broken.try_explore(.{ name: "slot" }).verdict
+    verify.breaks("capacity_two", found, op: .Some("slot"), kind: .Some(.Custom("two_inside"))).assert_caught()
+}

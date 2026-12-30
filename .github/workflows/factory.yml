@@ -1,0 +1,79 @@
+# La batería de la factory. El check obligatorio del repo es `test`, y sale de ci.yml.
+name: Factory
+
+on:
+  # Sin filtro de rutas a propósito: si algún día `factory` es obligatorio, una PR que no la toca
+  # tiene que recibir su resultado, y con un filtro quedaría pendiente para siempre.
+  pull_request:
+  # Acá se llena la caché que después leen las PRs.
+  push:
+    branches: [main, factory/v1]
+    paths: ['factory/**', 'adapters/**', 'protocol/**', '.github/workflows/factory.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cambios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      factory: ${{ github.event_name == 'push' || steps.changes.outputs.factory == 'true' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2 # el commit de merge y sus padres: HEAD^1 es la base
+          persist-credentials: false
+      - id: changes
+        if: github.event_name == 'pull_request'
+        run: node factory/ci/changes.mjs HEAD^1 HEAD
+
+  bateria:
+    needs: cambios
+    if: needs.cambios.outputs.factory == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # Solo lo bajado, nunca resultados: la batería corre entera cada vez. Lo que sale de la caché
+      # se comprueba igual que lo recién bajado, contra blood.json y package.lock.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/rstack-blood/archives
+            ~/.cache/blood/v1/pkgs
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('factory/ci/blood.json', 'factory/package.lock') }}
+      - name: Instalar Blood
+        run: node factory/ci/blood.mjs instalar
+      - name: Batería
+        run: node factory/ci/blood.mjs verificar
+
+  # El único nombre para exigir en una regla de rama: siempre termina, corra o no la batería.
+  factory:
+    needs: [cambios, bateria]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CAMBIOS: ${{ needs.cambios.result }}
+          TOCA: ${{ needs.cambios.outputs.factory }}
+          BATERIA: ${{ needs.bateria.result }}
+        run: |
+          echo "cambios: $CAMBIOS · toca la factory: $TOCA · batería: $BATERIA"
+          [ "$CAMBIOS" = success ] || exit 1
+          [ "$TOCA" = false ] || [ "$BATERIA" = success ]

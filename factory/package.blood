@@ -1,0 +1,7 @@
+/// Núcleo de RStack Factory. Sin red, sin credenciales y sin acceso al sistema: `caps` lo exige.
+Package {
+    name: "factory"
+    toolchain: "0.0.26"
+    caps: []
+    test_deps: [Dep { name: "verify", source: .Blood, caps: [] }]
+}
