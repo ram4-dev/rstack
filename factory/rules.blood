@@ -1,0 +1,269 @@
+/// Lo que se comprueba de un mensaje ya leído, contra lo que se sabe de quien lo manda. No decide qué sigue.
+/// `adapters/rules.ts` hace lo mismo.
+namespace factory
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum PortName { Execution, Machines, Scm, Checks, Human, Usage, Triggers }
+
+/// La versión que se habla de cada puerto. Lo que rompe sube el primer número, solo en ese puerto.
+pub fn PortName.version(p: PortName) -> (u64, u64) {
+    match p { .Execution | .Machines | .Scm | .Checks | .Human | .Usage | .Triggers => (1, 0) }
+}
+/// Un puerto con su versión mayor: `execution/1`.
+pub fn PortName.word(p: PortName) -> str {
+    let speaks = p.version()
+    "${plain(p)}/${speaks.0}"
+}
+
+/// Una palabra del contrato, sin sus comillas.
+priv fn plain<W: std.Json>(word: W) -> str {
+    let quoted = std.json.encode(word)
+    quoted[1..quoted.len() - 1].clone()
+}
+
+priv fn offer<C: std.Json, F: std.Json>(mut has: Vec<str>, name: PortName, port: Option<Port<C, F>>, knows_facts: bool) {
+    let .Some(p) = port else { return }
+    let speaks = name.version()
+    if p.major != speaks.0 || p.minor > speaks.1 { return }
+    has.push(name.word())
+    if knows_facts { has.push("${name.word()}:facts") }
+    for each in p.capabilities { has.push("${name.word()}:${plain(each)}") }
+}
+
+/// Lo que un adaptador ofrece y acá se habla: `execution/1`, `execution/1:continue`. Un puerto con otra versión mayor,
+/// o con una menor más nueva que la de acá, no cuenta.
+pub fn Hello.offers(h: Hello) -> Vec<str> {
+    let .Hello { ports, .. } = h
+    let knows = match ports.execution { .Some(p) => p.facts.is_some(), .None => false }
+    let has: Vec<str> = []
+    offer(mut has, .Execution, ports.execution, knows)
+    offer(mut has, .Machines, ports.machines, true)
+    offer(mut has, .Scm, ports.scm, true)
+    offer(mut has, .Checks, ports.checks, true)
+    offer(mut has, .Human, ports.human, true)
+    offer(mut has, .Usage, ports.usage, true)
+    offer(mut has, .Triggers, ports.triggers, true)
+    has
+}
+
+/// Contesta el saludo. `needs`: lo que exigen los workflows configurados, con las palabras de `offers`.
+pub fn greet(hello: Hello, needs: Vec<str>, host_epoch: u64) -> ToAdapter {
+    let has = hello.offers()
+    let all = needs.clone()
+    // Sin sus hechos no se sabe cómo recuperar una sesión: hacen falta aunque nadie los pida.
+    if has.contains("execution/1") { all.push("execution/1:facts") }
+    let missing: Vec<Id> = []
+    for need in all {
+        let id = Id { text: need.clone() }
+        if !has.contains(need) && !missing.contains(id) { missing.push(move id) }
+    }
+    if missing.is_empty() { return .Welcome { v: .V1, host_epoch, ext: .None } }
+    .Refused { v: .V1, missing: move missing, ext: .None }
+}
+
+/// Lo que hay que ofrecer para recibir ese comando.
+pub fn Command.needs_of(c: Command) -> Vec<str> {
+    match c {
+        .SessionCreate { workspace, .. } => if workspace.is_some() { ["execution/1", "execution/1:workspace"] } else { ["execution/1"] },
+        .TurnSubmit { turn, .. } => if turn > 1 { ["execution/1", "execution/1:continue"] } else { ["execution/1"] },
+        .TurnInspect { .. } | .TurnCancel { .. } => ["execution/1"],
+        .SessionArchive { .. } => ["execution/1", "execution/1:archive"],
+        .MachinesObserve { .. } => ["machines/1"],
+        .IssueRead { .. } | .ChangeRead { .. } => ["scm/1"],
+        .IssueComment { .. } => ["scm/1", "scm/1:comment"],
+        .IssueLabel { .. } => ["scm/1", "scm/1:label"],
+        .ChangeReady { .. } => ["scm/1", "scm/1:ready"],
+        .BranchRead { .. } => ["scm/1", "scm/1:rules"],
+        .CheckPublish { .. } => ["checks/1"],
+        .HumanAsk { kind, options, .. } => {
+            let needs: Vec<str> = ["human/1"]
+            if !options.is_empty() { needs.push("human/1:options") }
+            if kind == .Grant { needs.push("human/1:grant") }
+            needs
+        },
+        .HumanNotify { .. } | .HumanWithdraw { .. } => ["human/1"],
+    }
+}
+
+priv fn Command.session_of(c: Command) -> Option<Ref> {
+    match c {
+        .TurnSubmit { session, .. } | .TurnInspect { session, .. } | .TurnCancel { session, .. } | .SessionArchive { session } => .Some(session.clone()),
+        _ => .None,
+    }
+}
+
+/// Un adaptador, para lo que mira antes de hacer algo. `epoch`: la mayor que vio, aunque haya sido de otro host.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Receiver { pub adapter: str, pub offers: Vec<str>, pub epoch: u64, pub now_ms: u64 }
+
+/// Lo que mira un adaptador antes de hacer algo. Un rechazo se contesta con `none` y ese motivo.
+pub fn accept_command(me: Receiver, message: ToAdapter) -> Option<Refusal> {
+    let .Command { host_epoch, expires_at_ms, command, .. } = message else { return .Some(.Invalid) }
+    if host_epoch < me.epoch { return .Some(.StaleEpoch) }
+    if me.now_ms >= expires_at_ms { return .Some(.Expired) }
+    for need in command.needs_of() { if !me.offers.contains(need) { return .Some(.Unsupported) } }
+    if command.session_of() is .Some(session) && session.adapter.text != me.adapter { return .Some(.Invalid) }
+    .None
+}
+
+/// Qué comando se mandó, sin lo que llevaba.
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum CommandName {
+    @std.Json(rename: "session.create") SessionCreate,
+    @std.Json(rename: "turn.submit") TurnSubmit,
+    @std.Json(rename: "turn.inspect") TurnInspect,
+    @std.Json(rename: "turn.cancel") TurnCancel,
+    @std.Json(rename: "session.archive") SessionArchive,
+    @std.Json(rename: "machines.observe") MachinesObserve,
+    @std.Json(rename: "issue.read") IssueRead,
+    @std.Json(rename: "issue.comment") IssueComment,
+    @std.Json(rename: "issue.label") IssueLabel,
+    @std.Json(rename: "change.read") ChangeRead,
+    @std.Json(rename: "change.ready") ChangeReady,
+    @std.Json(rename: "branch.read") BranchRead,
+    @std.Json(rename: "check.publish") CheckPublish,
+    @std.Json(rename: "human.ask") HumanAsk,
+    @std.Json(rename: "human.notify") HumanNotify,
+    @std.Json(rename: "human.withdraw") HumanWithdraw,
+}
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Question { pub question_id: Id, pub kind: QuestionKind, pub options: Vec<Id> }
+
+/// Un comando que se mandó, con lo que hace falta para reconocer su respuesta.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Sent {
+    pub command_id: Id,
+    pub adapter: Id,
+    pub command: CommandName,
+    /// Ya no se espera: se mandó otro en su lugar, se retiró o se cerró.
+    pub replaced: bool,
+    pub question: Option<Question>,
+}
+
+/// Quién puede cada pedido. Un intento de la factory no puede ninguno.
+pub fn Request.may(r: Request, who: ActorKind) -> bool {
+    match r {
+        .OrderSubmit { .. } | .OrderCancel { .. } | .PlacementRequest { .. } | .PlacementRelease { .. } => who == .Person || who == .Agent,
+        .OrderResume { .. } | .ScopeSet { .. } => who == .Person,
+    }
+}
+/// Quién puede contestar. Contestar un `Blocked` es retomar la orden.
+pub fn QuestionKind.may(k: QuestionKind, who: ActorKind) -> bool {
+    match k {
+        .Decision => who == .Person || who == .Agent,
+        .Blocked | .Grant => who == .Person,
+    }
+}
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Verdict {
+    Ok,
+    /// Una sesión creada por un comando que ya se reemplazó: no es la del intento.
+    Lost,
+    /// Contesta un comando que ya no se espera.
+    Late,
+    WrongPort,
+    StaleEpoch,
+    /// El adaptador ya le responde a un host más nuevo que este.
+    Superseded,
+    /// Nombra algo de otro adaptador.
+    ForeignRef,
+    /// Nadie le mandó ese comando a ese adaptador, o no se contesta así.
+    Unasked,
+    NotAllowed,
+    NotAnOption,
+}
+
+pub fn accept_request(sealed: Sealed) -> Verdict {
+    let .Request { actor, asked: .Request { request, .. }, .. } = sealed else { return .NotAllowed }
+    if request.may(actor.kind) { .Ok } else { .NotAllowed }
+}
+
+/// De qué puerto es un evento.
+pub fn Event.port(e: Event) -> PortName {
+    match e {
+        .SessionCreated { .. } | .TurnSubmitted { .. } | .TurnStateSeen { .. } | .TurnChanged { .. } | .SessionArchived { .. } => .Execution,
+        .MachinesObserved { .. } => .Machines,
+        .IssueSeen { .. } | .ChangeSeen { .. } | .BranchSeen { .. } | .ScmDone { .. } => .Scm,
+        .CheckPublished { .. } => .Checks,
+        .HumanDone { .. } | .HumanAnswered { .. } => .Human,
+        .LimitsSeen { .. } => .Usage,
+        .ClockTick {} | .TriggerFired { .. } => .Triggers,
+    }
+}
+
+priv struct Answer { priv command_id: Id, priv to: Vec<CommandName> }
+
+/// El comando que un evento dice contestar, y cuáles se contestan así. `None`: ninguno.
+priv fn Event.answer(e: Event) -> Option<Answer> {
+    let to: Vec<CommandName> = match e {
+        .SessionCreated { .. } => [.SessionCreate],
+        .TurnSubmitted { .. } => [.TurnSubmit],
+        .TurnStateSeen { .. } => [.TurnInspect, .TurnCancel],
+        .SessionArchived { .. } => [.SessionArchive],
+        .MachinesObserved { .. } => [.MachinesObserve],
+        .IssueSeen { .. } => [.IssueRead],
+        .ChangeSeen { .. } => [.ChangeRead],
+        .BranchSeen { .. } => [.BranchRead],
+        .ScmDone { .. } => [.IssueComment, .IssueLabel, .ChangeReady],
+        .CheckPublished { .. } => [.CheckPublish],
+        .HumanDone { .. } => [.HumanAsk, .HumanNotify, .HumanWithdraw],
+        .HumanAnswered { .. } => [.HumanAsk],
+        .TurnChanged { .. } | .LimitsSeen { .. } | .ClockTick {} | .TriggerFired { .. } => [],
+    }
+    match e {
+        .SessionCreated { command_id, .. } | .TurnSubmitted { command_id, .. } | .TurnStateSeen { command_id, .. }
+        | .SessionArchived { command_id, .. } | .MachinesObserved { command_id, .. } | .IssueSeen { command_id, .. }
+        | .ChangeSeen { command_id, .. } | .BranchSeen { command_id, .. } | .ScmDone { command_id, .. }
+        | .CheckPublished { command_id, .. } | .HumanDone { command_id, .. } | .HumanAnswered { command_id, .. } =>
+            .Some(Answer { command_id: command_id.clone(), to: move to }),
+        .TurnChanged { .. } | .LimitsSeen { .. } | .ClockTick {} | .TriggerFired { .. } => .None,
+    }
+}
+
+/// Si todo lo que un evento dice que es de `adapter` lo es.
+priv fn Event.names_only(e: Event, adapter: Id) -> bool {
+    match e {
+        .TurnChanged { session, .. } => session.adapter == adapter,
+        .SessionCreated { result: .Done { value }, .. } => value.session.adapter == adapter,
+        .MachinesObserved { result: .Done { value }, .. } => {
+            for machine in value.machines {
+                if machine.r#ref.adapter != adapter { return false }
+                if machine.occupancy is .Some(there) { for each in there { if each.session.adapter != adapter { return false } } }
+            }
+            true
+        },
+        _ => true,
+    }
+}
+
+/// Lo que se sabe de un adaptador al recibir un evento suyo.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Known { pub offers: Vec<str>, pub epoch: u64, pub sent: Vec<Sent> }
+
+/// Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. Lo que no da `Ok` no cambia una orden.
+pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
+    let .Event { adapter, told: .Event { host_epoch, event, .. }, .. } = sealed else { return .Unasked }
+    if !known.offers.contains(event.port().word()) { return .WrongPort }
+    if host_epoch < known.epoch { return .StaleEpoch }
+    if host_epoch > known.epoch { return .Superseded }
+    if !event.names_only(adapter) { return .ForeignRef }
+    let .Some(answer) = event.answer() else { return .Ok }
+    let .Some(at) = known.sent.find_index { each => each.command_id == answer.command_id && each.adapter == adapter } else { return .Unasked }
+    let sent = known.sent[at]
+    if !answer.to.contains(sent.command) { return .Unasked }
+    if sent.replaced { return if event is .SessionCreated { result: .Done { .. }, .. } { .Lost } else { .Late } }
+    let .HumanAnswered { question_id, option, by, .. } = event else { return .Ok }
+    let .Some(question) = sent.question else { return .Unasked }
+    if question.question_id != question_id { return .Unasked }
+    if !question.kind.may(by.kind) { return .NotAllowed }
+    if option is .Some(picked) && !question.options.contains(picked) { return .NotAnOption }
+    .Ok
+}

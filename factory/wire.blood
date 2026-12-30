@@ -1,0 +1,147 @@
+/// Leer y escribir mensajes. Un mensaje se acepta entero o no se acepta: lo que no se entiende no se adivina.
+/// `adapters/wire.ts` hace lo mismo; los casos de `protocol/casos/` los corren los dos.
+namespace factory
+
+/// El mayor entero que las dos puntas leen igual: el de JavaScript.
+priv const MAX_NUMBER: u64 = 9_007_199_254_740_991
+priv const MAX_NUMBER_F: f64 = 9007199254740991.0
+priv const MAX_DEPTH: u64 = 32
+
+priv fn is_hex(text: str) -> bool {
+    for b in std.bytes.of_str(text) { if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false } }
+    true
+}
+
+/// Un texto que no está vacío.
+@derive(Eq, Hash, Show)
+pub struct Id { pub text: str }
+
+impl std.Json for Id {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.text, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let from = at
+        let text = std.json.get_str(bytes, mut at)?
+        if !(!text.is_empty()) { fail std.json.Bad { at: from, expected: "un texto que no este vacio", found: .Str } }
+        Id { text }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json<Id>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "un texto que no este vacio", found: .Missing } }
+}
+
+/// Un commit entero, en minúsculas.
+@derive(Eq, Hash, Show)
+pub struct Sha { pub text: str }
+
+impl std.Json for Sha {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.text, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let from = at
+        let text = std.json.get_str(bytes, mut at)?
+        if !((text.len() == 40 || text.len() == 64) && is_hex(text)) { fail std.json.Bad { at: from, expected: "un commit entero, en minusculas", found: .Str } }
+        Sha { text }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json<Sha>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "un commit entero, en minusculas", found: .Missing } }
+}
+
+/// Un SHA-256, en minúsculas.
+@derive(Eq, Hash, Show)
+pub struct Sha256 { pub text: str }
+
+impl std.Json for Sha256 {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.text, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let from = at
+        let text = std.json.get_str(bytes, mut at)?
+        if !(text.len() == 64 && is_hex(text)) { fail std.json.Bad { at: from, expected: "un SHA-256, en minusculas", found: .Str } }
+        Sha256 { text }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json<Sha256>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "un SHA-256, en minusculas", found: .Missing } }
+}
+
+/// La versión del sobre. Se lee solo si es esta.
+@derive(Copy, Eq, Hash, Show)
+pub enum One { V1 }
+
+impl std.Json for One {
+    fn to_json(_x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(1u64, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let from = at
+        if std.Json.from_json<u64>(bytes, mut at)? != 1 { fail std.json.Bad { at: from, expected: "1", found: .Number } }
+        .V1
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json<One>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "1", found: .Missing } }
+}
+
+/// Por qué no se leyó. `field`: dónde está el problema, sin su ruta; vacío, el mensaje entero.
+@derive(Eq, Show)
+pub struct Unreadable { pub field: str, pub expected: str }
+
+priv fn not_read(field: str, expected: str) -> Unreadable { Unreadable { field: field.clone(), expected: expected.clone() } }
+
+/// Lo que `decode` deja pasar y otro lector entendería distinto.
+priv fn scan(v: std.json.Value, field: str, ext: bool) fails { Unreadable } {
+    match v {
+        .Number { value } => {
+            let fits = if ext {
+                let x = v.as_f64() ?? (MAX_NUMBER_F * 2.0)
+                x <= MAX_NUMBER_F && x >= -MAX_NUMBER_F
+            } else {
+                (v.as_u64() ?? (MAX_NUMBER + 1)) <= MAX_NUMBER && !value.text.contains(".")
+            }
+            if !fits { fail not_read(field, "un entero desde 0") }
+        },
+        .List { items } => for i in 0..items.len() { scan(items[i], field, ext)? },
+        .Object { keys, values } => {
+            let seen: Set<str> = Set.new()
+            for i in 0..keys.len() {
+                if !seen.insert(keys[i].clone()) { fail not_read(keys[i], "el campo una sola vez") }
+                scan(values[i], keys[i], ext || keys[i] == "ext")?
+            }
+        },
+        .Null | .Bool { .. } | .Str { .. } => {},
+    }
+}
+
+/// `told` tiene los mismos campos que `kept`, que es lo que se entendió: uno que falta no se da por `null`.
+priv fn same_fields(told: std.json.Value, kept: std.json.Value) fails { Unreadable } {
+    match (told, kept) {
+        (.List { items: a }, .List { items: b }) => for i in 0..a.len() { same_fields(a[i], b[i])? },
+        (.Object { keys: a, values }, .Object { keys: b, .. }) => {
+            for i in 0..b.len() { if told.get_view(b[i]).is_none() { fail not_read(b[i], "el campo, aunque sea null") } }
+            for i in 0..a.len() {
+                let .Some(other) = kept.get_view(a[i]) else { fail not_read(a[i], "el campo ausente") }
+                if a[i] == "ext" {
+                    if !values[i].is_object() { fail not_read("ext", "un objeto") }
+                } else {
+                    same_fields(values[i], other)?
+                }
+            }
+        },
+        _ => {},
+    }
+}
+
+/// Un mensaje de los que van por una línea. `problem` nombra el campo que contradice a otro.
+pub trait Message { fn problem(x: Self) -> Option<str> }
+
+/// El mensaje de una línea.
+pub fn read<T: std.Json + Message>(line: str) -> T fails { Unreadable } {
+    try {
+        let doc = std.json.Doc.parse_with(line, .{ max_depth: MAX_DEPTH, surrogates: .Reject })?
+        let told = doc.to_value()
+        scan(told, "", false)?
+        let message = std.json.decode<T>(line)?
+        if message.problem() is .Some(field) { fail not_read(field, "algo que coincida") }
+        same_fields(told, std.json.Value.parse(std.json.encode(message))?)?
+        message
+    } catch {
+        std.json.Bad { field, expected, .. } => fail Unreadable { field: field ?? "", expected },
+        _ => ?,
+    }
+}
+
+/// La línea de un mensaje, sin su fin de línea.
+pub fn write<T: std.Json + Message>(message: T) -> str { std.json.encode(message) }

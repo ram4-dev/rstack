@@ -3,5 +3,6 @@ Package {
     name: "factory"
     toolchain: "0.0.26"
     caps: []
+    test_caps: [.Fs] // los casos compartidos están en archivos
     test_deps: [Dep { name: "verify", source: .Blood, caps: [] }]
 }
