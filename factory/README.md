@@ -31,6 +31,9 @@ Sumale a cada modelo una versión rota a propósito, con `verify.breaks(…).ass
 
 Falla, entre otras cosas, si el SHA-256 del compilador no es el fijado, si una exploración no cierra o si alguna está salteada.
 
+A `factory/v1` le faltan sus reglas de rama, que hoy no están: entrar solo por PR, con `test` y `factory` en verde, y sin force-push ni borrado.
+Las pone el dueño.
+
 ## Cambiar la versión de Blood
 
 Va en una PR sola, y el CI rechaza que traiga otra cosa. Solo puede tocar `factory/ci/blood.json`, `factory/package.lock` y lo que la versión nueva obligue a adaptar: los `.blood`, y `factory/ci/blood.mjs` con su test si cambió la salida del compilador.
