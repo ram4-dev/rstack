@@ -10,7 +10,7 @@ import { extra, flag, fromOne, id, type Infer, list, nullable, object, one, oneO
 
 // ─── Identidad ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** De un adaptador, opaco: se guarda y se devuelve igual, sin mirarlo. */
+/** De un adaptador, opaco: se guarda y se devuelve igual, sin mirarlo. `adapter`: el nombre que le dijo `welcome`. */
 export const Ref = object({ adapter: id, value: id });
 export type Ref = Infer<typeof Ref>;
 /** Quién pide o contesta. `agent`: uno que usa la factory. `attempt`: uno que abrió la factory, para una orden. */
@@ -18,6 +18,11 @@ export const Actor = object({ kind: word("person", "agent", "attempt"), id });
 export type Actor = Infer<typeof Actor>;
 /** Lo pone la factory: `orden/etapa/n`. */
 const attempt = id;
+/**
+ * De qué factory es un mensaje: un id que se crea una sola vez, con su carpeta de estado. Las épocas, los `command_id`,
+ * las marcas y los `question_id` son de cada una: dos que usan el mismo adaptador no se mezclan.
+ */
+const factory = id;
 
 // ─── Saludo ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -53,9 +58,9 @@ export const EFFECTS = [
 ] as const;
 /** Lo que un adaptador promete de un puerto. */
 const promises = {
-	/** Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta. */
+	/** Anota cada comando, por factory, antes de empezarlo y su resultado al terminar, y no lo pierde si se corta. */
 	remembers: flag,
-	/** Guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo. */
+	/** Guarda la mayor época que vio de cada factory donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo. */
 	shared_epoch: flag,
 };
 export const Facts = object(promises);
@@ -65,7 +70,7 @@ export const ExecutionFacts = object({
 	 * su primer envío. `starts_work`: puede ser otra, que ya trabaja.
 	 */
 	create: word("idempotent", "inert", "starts_work"),
-	/** Un envío repetido con el mismo `command_id` entra una sola vez. */
+	/** Un envío repetido con la misma factory y el mismo `command_id` entra una sola vez. */
 	submit_idempotent: flag,
 	...promises,
 });
@@ -75,7 +80,8 @@ export type ExecutionFacts = Infer<typeof ExecutionFacts>;
 export const Hello = oneOf("type", {
 	hello: {
 		v: one,
-		adapter: id,
+		/** Cómo se llama a sí mismo. Es para mostrar: el nombre que vale se lo dice `welcome`. */
+		adapter: text,
 		build: text,
 		ports: object({
 			execution: port(
@@ -84,6 +90,7 @@ export const Hello = oneOf("type", {
 				"archive",
 				"continue",
 				"workspace",
+				/** Cuando un turno termina, no queda ningún proceso suyo suelto. */
 				"cage",
 				"foreign_inputs",
 				"typed_failures",
@@ -155,7 +162,10 @@ export const Usage = object({
 });
 export type Usage = Infer<typeof Usage>;
 
-/** Mensajes de otros que entraron en el turno. `null`: no se sabe, y no vale por cero. */
+/**
+ * Cuántas cosas que no mandó la factory pudo haber leído el agente hasta el final de ese turno: antes del primer envío,
+ * entre turnos y durante. `null`: no se sabe, y no vale por cero.
+ */
 const foreign_inputs = nullable(whole);
 export const TurnState = oneOf("is", {
 	/**
@@ -167,9 +177,9 @@ export const TurnState = oneOf("is", {
 	// Los tres finales.
 	answered: { text, usage: nullable(Usage), foreign_inputs },
 	failed: {
-		/** De quién es el fallo. */
+		/** De quién es el fallo. Ante la duda es `unknown`, nunca `infrastructure`. */
 		cause: word("agent", "model", "provider_limit", "infrastructure", "unknown"),
-		/** En qué se apoya la causa. */
+		/** En qué se apoya la causa: se lo dijeron, lo vio, o lo leyó en un texto. Qué fue va en `detail`. */
 		basis: word("typed", "observed", "text"),
 		detail: text,
 		resets_at_ms: nullable(whole),
@@ -216,7 +226,7 @@ const executionEvents = {
 	"turn.state": { command_id: id, result: effectOr(TurnState, word("unsupported", "invalid")) },
 	/** Un aviso que nadie pidió. */
 	"turn.changed": { ...turn, state: TurnState },
-	/** `done`: en esa sesión ya no corre nada, ni puede entrar nada. */
+	/** `done`: en esa sesión ya no corre ningún turno, ni puede entrar otro. De los procesos sueltos no dice nada. */
 	"session.archived": { command_id: id, result: effect(nothing) },
 };
 
@@ -250,7 +260,7 @@ export const Machine = object({
 	measure: nullable(Measure),
 	/**
 	 * Todas las sesiones que trabajan ahí, de quien sean. `null`: no se sabe. `[]`: consta que no hay ninguna.
-	 * `attempt: null`: no es de la factory, o no lo sabe.
+	 * `attempt: null`: no es de esta factory, o no lo sabe.
 	 */
 	occupancy: nullable(list(object({ session: Ref, attempt: nullable(attempt) }))),
 });
@@ -262,8 +272,8 @@ const machinesEvents = { "machines.observed": { command_id: id, result: effect(o
 
 const issue = { repo: id, number: whole };
 const change = { repo: id, number: whole };
+/** No repite de qué issue es: lo dice el comando que contesta. */
 export const Issue = object({
-	...issue,
 	author: id,
 	state: word("open", "completed", "discarded"),
 	labels: list(text),
@@ -273,7 +283,6 @@ export const Issue = object({
 });
 export type Issue = Infer<typeof Issue>;
 export const Change = object({
-	...change,
 	head: sha,
 	base: id,
 	draft: flag,
@@ -302,7 +311,7 @@ export const BranchRules = object({
 export type BranchRules = Infer<typeof BranchRules>;
 const scmCommands = {
 	"issue.read": issue,
-	/** `mark` va escondida en el comentario. Antes de comentar se busca: si ya está, es `done`. */
+	/** `mark` va escondida en el comentario, con la factory. Antes de comentar se busca: si ya está, es `done`. */
 	"issue.comment": { ...issue, mark: id, text },
 	"issue.label": { ...issue, add: list(id), remove: list(id) },
 	"change.read": change,
@@ -401,13 +410,18 @@ export const EVENTS = {
 	usage: usageEvents,
 	triggers: triggersEvents,
 };
-export const Command = oneOf("type", {
-	...executionCommands,
-	...machinesCommands,
-	...scmCommands,
-	...checksCommands,
-	...humanCommands,
-});
+export const Command = where(
+	oneOf("type", {
+		...executionCommands,
+		...machinesCommands,
+		...scmCommands,
+		...checksCommands,
+		...humanCommands,
+	}),
+	// Una prueba de otro commit no prueba nada de este.
+	(read) =>
+		read.type === "check.publish" && read.evidence.proofs.some(({ head }) => head !== read.head) ? "head" : undefined,
+);
 export type Command = Infer<typeof Command>;
 export const Event = oneOf("type", {
 	...executionEvents,
@@ -422,9 +436,10 @@ export type Event = Infer<typeof Event>;
 
 const commandEnvelope = {
 	v: one,
+	factory,
 	/** Se repite con el mismo, y el mismo `command`, hasta que un evento lo cierra. */
 	command_id: id,
-	/** Quién manda sobre la carpeta de estado: crece con cada host. */
+	/** Quién manda sobre esa carpeta de estado: crece con cada host. */
 	host_epoch: whole,
 	/** De esta entrega, no del comando: si llega más tarde, no se empieza. Es para no hacer algo viejo, nada más. */
 	expires_at_ms: whole,
@@ -433,6 +448,8 @@ const commandEnvelope = {
 };
 const eventEnvelope = {
 	v: one,
+	/** A cuál le habla. */
+	factory,
 	/** Repetido con el mismo no cuenta dos veces. */
 	event_id: id,
 	/** La que le dio el host. Cuál es la vigente lo sabe el host, no este campo. */
@@ -444,7 +461,8 @@ const eventEnvelope = {
 
 /** Lo que recibe un adaptador. `refused`: lo que falta para lo que está configurado; esa parte no arranca. */
 export const ToAdapter = oneOf("type", {
-	welcome: { v: one, host_epoch: whole, ext: optional(extra) },
+	/** `adapter`: el nombre que le da la config. Es el que va en cada `Ref`. */
+	welcome: { v: one, adapter: id, factory, host_epoch: whole, ext: optional(extra) },
 	refused: { v: one, missing: list(id), ext: optional(extra) },
 	command: commandEnvelope,
 });

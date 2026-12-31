@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-	type CommandEnvelope,
 	COMMANDS,
 	EFFECTS,
 	EVENTS,
@@ -14,8 +13,6 @@ import {
 	RequestEnvelope,
 	REQUESTS,
 	Sealed,
-	type SealedEvent,
-	type SealedRequest,
 	ToAdapter,
 } from "../protocol.ts";
 import { acceptEvent, acceptRequest, endsTurn, greet, MAY, maySend, react } from "../rules.ts";
@@ -54,15 +51,15 @@ function outcome({ check, given }: Case, message: unknown): unknown {
 		case "greet":
 			return greet(message as Hello, given);
 		case "send":
-			return maySend(given, message as CommandEnvelope);
+			return maySend(given, message as ToAdapter);
 		case "command":
-			return react(given, message as CommandEnvelope);
+			return react(given, message as ToAdapter);
 		case "ends":
-			return endsTurn(given, message as SealedEvent);
+			return endsTurn(given, message as Sealed);
 		case "event":
-			return acceptEvent(given, message as SealedEvent);
+			return acceptEvent(given, message as Sealed);
 		case "request":
-			return acceptRequest(message as SealedRequest);
+			return acceptRequest(message as Sealed);
 	}
 }
 
@@ -94,7 +91,7 @@ for (const { file, lines } of files)
 
 describe("los casos alcanzan", () => {
 	const good = cases
-		.filter(({ gives }) => gives === "ok" || (gives as { do?: string }).do === "start")
+		.filter(({ gives }) => gives === "ok" || (gives as { do?: string } | null)?.do === "start")
 		.map(({ message }) => message ?? {});
 	const types = (group: object) => Object.values(group).flatMap((port) => Object.keys(port));
 	it("cada comando, evento y pedido tiene uno que se acepta", () => {
@@ -105,7 +102,7 @@ describe("los casos alcanzan", () => {
 	it("cada puerto rechaza un evento de quien no lo ofreció, y uno de una época vieja", () => {
 		for (const port of Object.keys(PORTS) as (keyof typeof PORTS)[]) {
 			const verdicts = cases
-				.filter(({ check, message }) => check === "event" && message.told.event.type in EVENTS[port])
+				.filter(({ check, message }) => check === "event" && message.told?.event.type in EVENTS[port])
 				.map(({ gives }) => gives);
 			assert.ok(verdicts.includes("wrong_port"), port);
 			assert.ok(verdicts.includes("stale_epoch"), port);
@@ -120,8 +117,8 @@ describe("los casos alcanzan", () => {
 	});
 	it("de algo que cambia, solo dice «no pasó» quien tiene anotado que no empezó", () => {
 		for (const { case: name, check, given, message, gives } of cases) {
-			if (check !== "command" || (gives as { do: string }).do !== "none") continue;
-			if ((EFFECTS as readonly string[]).includes(message.command.type)) assert.equal(given.record?.is, "never", name);
+			if (check !== "command" || (gives as { do: string } | null)?.do !== "none") continue;
+			if ((EFFECTS as readonly string[]).includes(message.command.type)) assert.equal(given.records?.length, 0, name);
 		}
 	});
 	it("cada motivo de un none tiene uno que se acepta", () => {
@@ -136,7 +133,7 @@ describe("los casos alcanzan", () => {
 			const verdicts = cases
 				.filter(({ check, given, message }) =>
 					kind === undefined
-						? check === "request" && message.asked.request.type === row
+						? check === "request" && message.asked?.request.type === row
 						: check === "event" && given.sent[0]?.question?.kind === kind,
 				)
 				.map(({ gives }) => gives);

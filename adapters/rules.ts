@@ -5,7 +5,6 @@ import { createHash } from "node:crypto";
 import {
 	type Actor,
 	Command,
-	type CommandEnvelope,
 	EFFECTS,
 	EVENTS,
 	type Event,
@@ -16,8 +15,7 @@ import {
 	type PortName,
 	type Ref,
 	type Request,
-	type SealedEvent,
-	type SealedRequest,
+	type Sealed,
 	type ToAdapter,
 	type TurnState,
 } from "./protocol.ts";
@@ -54,23 +52,29 @@ const CHANGES = ["execution/1", "scm/1", "checks/1", "human/1"];
 const permitted = (word: string, allowed: readonly PortName[]) => allowed.some((name) => word.startsWith(`${name}/`));
 
 /**
- * Contesta el saludo. `needs`: lo que exigen los workflows configurados, con las palabras de `offers`. `allowed`: los
- * puertos que la config le permite; uno que ofrezca de más no cuenta. `real`: hay algo de verdad en juego, no una prueba.
+ * Contesta el saludo. `adapter`: el nombre que le da la config, diga lo que diga el saludo. `needs`: lo que exigen los
+ * workflows configurados, con las palabras de `offers`. `allowed`: los puertos que la config le permite; uno que ofrezca
+ * de más no cuenta. `real`: hay algo de verdad en juego, no una prueba.
  */
-export function greet(
-	hello: Hello,
-	{ needs, allowed, real, host_epoch }: { needs: readonly string[]; allowed: readonly PortName[]; real: boolean; host_epoch: number },
-): ToAdapter {
+export type Terms = {
+	adapter: string;
+	factory: string;
+	host_epoch: number;
+	needs: readonly string[];
+	allowed: readonly PortName[];
+	real: boolean;
+};
+export function greet(hello: Hello, { adapter, factory, host_epoch, needs, allowed, real }: Terms): ToAdapter {
 	const has = offers(hello).filter((word) => permitted(word, allowed));
 	// Sin sus hechos no se sabe qué puede contestar tras un corte: hacen falta aunque nadie los pida.
 	const ports = has.filter((word) => !word.includes(":"));
 	const facts = ports.map((word) => `${word}:facts`);
 	// Sin la época donde la vean todos, un host viejo sigue mandando.
 	const guards = real ? ports.filter((word) => CHANGES.includes(word)).map((word) => `${word}:shared_epoch`) : [];
-	// De un `unknown` se sale repitiendo: si no se puede, queda para una persona.
-	if (real && has.includes("execution/1")) guards.push("execution/1:repeats");
+	// De un `unknown` se sale repitiendo, y una cancelación en duda se cierra archivando. Si no, queda para una persona.
+	if (real && has.includes("execution/1")) guards.push("execution/1:repeats", "execution/1:archive");
 	const missing = [...new Set([...needs, ...facts, ...guards])].filter((need) => !has.includes(need));
-	return missing.length === 0 ? { type: "welcome", v: 1, host_epoch } : { type: "refused", v: 1, missing };
+	return missing.length === 0 ? { type: "welcome", v: 1, adapter, factory, host_epoch } : { type: "refused", v: 1, missing };
 }
 
 /** Lo que hay que ofrecer para recibir ese comando. */
@@ -116,6 +120,7 @@ export function needsOf(command: Command): string[] {
 export const fingerprint = (command: Command): string =>
 	createHash("sha256").update(JSON.stringify(Command(command, ""))).digest("hex");
 
+const same = (a: Ref, b: Ref) => a.adapter === b.adapter && a.value === b.value;
 const isEffect = (type: Command["type"]) => (EFFECTS as readonly string[]).includes(type);
 
 /** Por qué ese adaptador no puede hacerlo nunca, mirando solo el comando. */
@@ -125,20 +130,21 @@ function never(self: { adapter: string; offers: readonly string[] }, command: Co
 	return ref !== null && ref.adapter !== self.adapter ? "invalid" : null;
 }
 
-/** Un adaptador, ante un comando que le llega. */
+/** Un adaptador, ante un comando que le llega. Lo que anota, lo anota diciendo de quién es. */
 export type Receiver = {
+	/** El que le dijo `welcome`. */
 	adapter: string;
 	offers: readonly string[];
-	/** La mayor que le dio un host, aunque no haya sido este. */
-	epoch: number;
 	now_ms: number;
 	/** De sus hechos. */
 	create: ExecutionFacts["create"];
 	submit_idempotent: boolean;
-	/** Lo que anotó de este `command_id`. `null`: no tiene memoria. `sha256`: el `fingerprint` de lo que anotó. */
-	record: { is: "never" } | { is: "started" | "finished"; sha256: string } | null;
-	/** En un envío: anotó que ya no entra, porque se canceló el turno o porque contestó `absent`. */
-	cancelled: boolean;
+	/** La mayor que le dio un host de cada factory, aunque no haya sido este. */
+	epochs: readonly { factory: string; epoch: number }[];
+	/** Los comandos que empezó. `null`: no tiene memoria. `sha256`: el `fingerprint` de lo que empezó. */
+	records: readonly { factory: string; command_id: string; is: "started" | "finished"; sha256: string }[] | null;
+	/** Los turnos que ya no pueden entrar, porque se cancelaron o porque contestó `absent`. */
+	shut: readonly { session: Ref; turn: number }[];
 };
 export type Reaction =
 	/** Hacerlo, y contestar con lo que dé. `none` solo si es la primera vez, y con memoria; si no, `unknown`. */
@@ -156,23 +162,29 @@ export type Reaction =
 
 /**
  * Qué hace un adaptador con un comando. Mira y anota en un solo paso, justo antes de empezar, y de a uno por
- * `command_id`. Los mensajes pueden llegar repetidos y en cualquier orden.
+ * comando. Los mensajes pueden llegar repetidos y en cualquier orden. `null`: no era un comando.
  */
-export function react(self: Receiver, { host_epoch, expires_at_ms, command }: CommandEnvelope): Reaction {
+export function react(self: Receiver, envelope: ToAdapter): Reaction | null {
+	if (envelope.type !== "command") return null;
+	const { factory, command_id, host_epoch, expires_at_ms, command } = envelope;
 	const why = never(self, command);
+	const epoch = self.epochs.find((each) => each.factory === factory)?.epoch ?? 0;
 	// Una entrega vieja no se empieza. No dice nada de lo que pasó con las otras.
-	const old = host_epoch < self.epoch || self.now_ms >= expires_at_ms;
-	const { record } = self;
-	if (!isEffect(command.type) || record?.is === "never") {
+	const old = host_epoch < epoch || self.now_ms >= expires_at_ms;
+	const shut =
+		command.type === "turn.submit" &&
+		self.shut.some(({ session, turn }) => turn === command.turn && same(session, command.session));
+	const record = self.records?.find((each) => each.factory === factory && each.command_id === command_id);
+	if (!isEffect(command.type) || (self.records !== null && record === undefined)) {
 		if (why !== null) return { do: "none", why };
 		if (old) return { do: "unknown" };
-		return command.type === "turn.submit" && self.cancelled ? { do: "none", why: "cancelled" } : { do: "start" };
+		return shut ? { do: "none", why: "cancelled" } : { do: "start" };
 	}
-	if (record === null) return { do: why !== null || old ? "unknown" : "start" };
+	if (record === undefined) return { do: why !== null || old ? "unknown" : "start" };
 	if (record.sha256 !== fingerprint(command)) return { do: "conflict" };
 	if (record.is === "finished") return { do: "repeat" };
 	if (why !== null || old) return { do: "unknown" };
-	return { do: repeatable(command.type, self) && !self.cancelled ? "start" : "look" };
+	return { do: repeatable(command.type, self) && !shut ? "start" : "look" };
 }
 
 /** Un comando que se anotó para mandar, con lo que hace falta para repetirlo y reconocer su respuesta. */
@@ -186,6 +198,8 @@ export type Sent = {
 	result: "done" | "none" | null;
 	/** Ya no se espera: se retiró, o se canceló la orden. */
 	dropped: boolean;
+	/** De qué turno, si mira o cancela uno; de qué sesión, si la archiva. */
+	about: { session: Ref; turn: number | null } | null;
 	/** `answered`: ya la contestó quien podía. Que la pregunta haya llegado no la contesta. */
 	question: { question_id: string; kind: QuestionKind; options: string[]; answered: boolean } | null;
 };
@@ -193,8 +207,10 @@ export type Sent = {
 /** Lo que mira el host antes de mandar un comando, la primera vez y cada vez que lo repite. Lo que no da `ok` no sale. */
 export function maySend(
 	self: { adapter: string; offers: readonly string[]; sent: readonly Sent[] },
-	{ command_id, command }: CommandEnvelope,
+	envelope: ToAdapter,
 ): "ok" | "unnoted" | "conflict" | "closed" | "unsupported" | "invalid" {
+	if (envelope.type !== "command") return "unnoted";
+	const { command_id, command } = envelope;
 	const noted = self.sent.find((each) => each.command_id === command_id);
 	// Si se corta entre mandar y anotar, el que sigue no sabe que salió: puede usar otro id, y se hace dos veces.
 	if (noted === undefined) return "unnoted";
@@ -237,8 +253,8 @@ export const MAY: { readonly [T in Request["type"] | `answer.${QuestionKind}`]: 
 /** Si solo una persona puede contestar: entonces el adaptador tiene que poder comprobar quién contesta. */
 const onlyPerson = (kind: QuestionKind) => MAY[`answer.${kind}`].every((who) => who === "person");
 
-export const acceptRequest = ({ actor, asked }: SealedRequest): "ok" | "not_allowed" =>
-	MAY[asked.request.type].includes(actor.kind) ? "ok" : "not_allowed";
+export const acceptRequest = (sealed: Sealed): "ok" | "not_allowed" =>
+	sealed.type === "sealed.request" && MAY[sealed.asked.request.type].includes(sealed.actor.kind) ? "ok" : "not_allowed";
 
 export type Verdict =
 	| "ok"
@@ -246,10 +262,12 @@ export type Verdict =
 	| "lost"
 	/** Contesta un comando que ya no se espera, o repite lo que ya dijo. */
 	| "late"
-	/** Un `done` y un `none` del mismo comando. Vale el `done`, y hay que avisar: ese adaptador mintió. */
+	/** Un `done`, o una respuesta, y un `none` del mismo comando. Vale lo que pasó, y hay que avisar: ese adaptador mintió. */
 	| "contradicts"
 	/** No ofreció ese puerto, o la config no se lo permite. */
 	| "wrong_port"
+	/** Le habla a otra factory. */
+	| "other_factory"
 	| "stale_epoch"
 	/** Dice una época que este host todavía no dio. No prueba que haya otro: eso lo mira el host por su cuenta. */
 	| "future_epoch"
@@ -309,12 +327,12 @@ function claimsOfTurn(state: TurnState): string[] {
 	return claims;
 }
 
-/** Una sesión que se aceptó, de qué intento es y cuál fue el último turno que se le mandó: 0 si ninguno. */
+/** Una sesión que se aceptó, de qué intento es y cuál es su turno en curso: el último que se anotó para mandar, o 0. */
 export type Session = { session: Ref; attempt: string; turn: number };
-const same = (a: Ref, b: Ref) => a.adapter === b.adapter && a.value === b.value;
 
 /** Lo que el host sabe de un adaptador por su cuenta. Nada de esto sale de un mensaje suyo, salvo `offers`. */
 export type Known = {
+	factory: string;
 	/** Lo que dijo en su saludo. */
 	offers: readonly string[];
 	/** Los puertos que la config le permite. */
@@ -326,11 +344,14 @@ export type Known = {
 };
 
 /** Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento. */
-export function acceptEvent(known: Known, { adapter, told }: SealedEvent): Verdict {
+export function acceptEvent(known: Known, sealed: Sealed): Verdict {
+	if (sealed.type !== "sealed.event") return "unasked";
+	const { adapter, told } = sealed;
 	const { event } = told;
 	const has = known.offers.filter((word) => permitted(word, known.allowed));
 	const port = PORT_NAMES.find((name) => event.type in EVENTS[name])!;
 	if (!has.includes(`${port}/${PORTS[port].major}`)) return "wrong_port";
+	if (told.factory !== known.factory) return "other_factory";
 	if (told.host_epoch < known.epoch) return "stale_epoch";
 	if (told.host_epoch > known.epoch) return "future_epoch";
 	if (refsOf(event).some((ref) => ref.adapter !== adapter)) return "foreign_ref";
@@ -351,12 +372,15 @@ export function acceptEvent(known: Known, { adapter, told }: SealedEvent): Verdi
 		if (sent.dropped || question.answered) return "late";
 		if (onlyPerson(question.kind) && !has.includes("human/1:grant")) return "undeclared";
 		if (!MAY[`answer.${question.kind}`].includes(event.by.kind)) return "not_allowed";
-		return event.option === null || question.options.includes(event.option) ? "ok" : "not_an_option";
+		if (event.option !== null && !question.options.includes(event.option)) return "not_an_option";
+		// Dijo que la pregunta no llegó, y la contestaron.
+		return sent.result === "none" ? "contradicts" : "ok";
 	}
 	const { effect } = event.result;
 	if (isEffect(sent.command)) {
 		// Sin memoria no puede saber que no pasó.
 		if (effect === "none" && !has.includes(`${port}/1:remembers`)) return "undeclared";
+		if (effect === "none" && sent.question?.answered) return "contradicts";
 		if (effect !== "unknown" && sent.result !== null && sent.result !== effect) return "contradicts";
 	}
 	// No frenarse contesta a un pedido de frenar: sin él, el turno está corriendo.
@@ -382,20 +406,31 @@ export function acceptEvent(known: Known, { adapter, told }: SealedEvent): Verdi
 }
 
 /**
- * Si con ese evento el turno ya no corre ni puede correr. Recién ahí la máquina queda libre: que la orden se haya
- * cancelado no la libera.
+ * Qué intento deja de ocupar su máquina con ese evento, porque su turno en curso ya no corre ni puede correr. `null`:
+ * ninguno; tampoco si se canceló la orden, o si el que terminó es un turno anterior. `clean`: además no quedó ningún
+ * proceso suyo suelto. Si no consta, cuánto esperar es política.
  */
-export function endsTurn(known: Known, sealed: SealedEvent): boolean {
-	if (acceptEvent(known, sealed) !== "ok") return false;
+export function endsTurn(known: Known, sealed: Sealed): { attempt: string; clean: boolean } | null {
+	if (acceptEvent(known, sealed) !== "ok" || sealed.type !== "sealed.event") return null;
 	const { event } = sealed.told;
-	if (event.type === "session.archived") return event.result.effect === "done";
+	const about =
+		event.type === "turn.changed"
+			? event
+			: "command_id" in event
+				? known.sent.find((each) => each.command_id === event.command_id && each.adapter === sealed.adapter)?.about
+				: null;
+	const own = about && known.sessions.find(({ session }) => same(session, about.session));
+	if (!own) return null;
 	const state =
 		event.type === "turn.changed"
 			? event.state
 			: event.type === "turn.state" && event.result.effect === "done"
 				? event.result.value
 				: null;
+	const archived = event.type === "session.archived" && event.result.effect === "done";
 	// Sin memoria, que el envío no esté no dice que no vaya a entrar.
-	if (state?.is === "absent") return known.offers.includes("execution/1:remembers");
-	return state !== null && ["answered", "failed", "cancelled"].includes(state.is);
+	const never = state?.is === "absent" && known.offers.includes("execution/1:remembers");
+	const ended = never || (state !== null && ["answered", "failed", "cancelled"].includes(state.is));
+	if (!archived && !(ended && about.turn === own.turn)) return null;
+	return { attempt: own.attempt, clean: known.offers.includes("execution/1:cage") };
 }

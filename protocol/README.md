@@ -38,13 +38,13 @@ Un puerto es un grupo de comandos y eventos con su propia versión. Un adaptador
 
 El adaptador empieza con `hello`: qué puertos tiene, en qué versión, con qué **capacidades** y con qué **hechos**. Una capacidad es algo opcional que sabe hacer. Los hechos dicen qué se le puede creer tras un corte:
 
-- **`remembers`**: anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde.
-- **`shared_epoch`**: guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso nada frena a un host viejo.
+- **`remembers`**: anota cada comando, de cada factory, antes de empezarlo y su resultado al terminar, y no lo pierde.
+- **`shared_epoch`**: guarda la mayor época que vio de cada factory donde la ven todos los hosts que lo usan. Sin eso nada frena a un host viejo.
 - **`create`** y **`submit_idempotent`**, en `execution`: qué pasa si se repite un crear o un enviar.
 
-En serio, todo puerto que cambia algo tiene que tener `shared_epoch`, y en `execution` se tiene que poder repetir todo (`execution/1:repeats`): crear no puede ser `starts_work`, y enviar tiene que ser idempotente. Un adaptador que no llega sirve para pruebas.
+En serio, todo puerto que cambia algo tiene que tener `shared_epoch`, y en `execution` se tiene que poder repetir todo (`execution/1:repeats`): crear no puede ser `starts_work`, y enviar tiene que ser idempotente. También tiene que saber archivar: es lo que cierra una cancelación en duda. Un adaptador que no llega sirve para pruebas.
 
-La respuesta es `welcome`, o `refused` con la lista de lo que falta: `["execution/1:archive", "human/1"]`. Cuentan solo los puertos que declaró **y** que la configuración le permite.
+La respuesta es `welcome`, o `refused` con la lista de lo que falta: `["execution/1:archive", "human/1"]`. Cuentan solo los puertos que declaró **y** que la configuración le permite. `welcome` le dice qué nombre le da la configuración, y ese es el que va en sus `Ref`. El que trae `hello` es solo para mostrar.
 
 Lo que rompe sube el primer número de la versión, solo en ese puerto. Lo que se agrega sube el segundo, y se actualiza primero el host: un adaptador más nuevo que él no entra.
 
@@ -52,6 +52,7 @@ Lo que rompe sube el primer número de la versión, solo en ese puerto. Lo que s
 
 Todo comando lleva:
 
+- **`factory`**, un id que se crea una sola vez, con la carpeta de estado. Las épocas, los `command_id`, las marcas de los comentarios y los `question_id` son de cada factory: dos que usan el mismo adaptador no se frenan ni se mezclan. Los eventos también lo llevan.
 - **`command_id`**. Se repite con el mismo hasta que un evento lo cierra, y ese evento lo nombra. Con el mismo id no puede cambiar el contenido.
 - **`host_epoch`**, un número que crece con cada host. Con uno menor al último que vio, el adaptador no empieza nada: así un host viejo no puede seguir mandando.
 - **`expires_at_ms`**: hasta cuándo sirve **esta entrega**. Al repetir se pone uno nuevo. Evita que algo viejo empiece tarde; que las cuentas cierren no depende de ningún reloj.
@@ -62,13 +63,13 @@ La respuesta es una de tres:
 - **`none`**: no pasó, y ese comando ya no va a pasar. De algo que cambia, solo lo puede decir un adaptador con memoria.
 - **`unknown`**: no se sabe. No cierra nada.
 
-**De un `unknown` se sale repitiendo el mismo comando hasta tener `done` o `none`.** No hace falta averiguar si pasó: repetirlo da lo mismo.
+**De un `unknown` se sale repitiendo el mismo comando hasta tener `done` o `none`.** No hace falta averiguar si pasó: repetirlo da lo mismo. Eso supone que alguna entrega llega a tiempo y que el servicio la acepta; mientras no pase, sigue sin saberse, y nadie miente.
 
 **Primero se anota, después se manda.** Si se corta en el medio, el que sigue lo encuentra anotado y lo repite. Al revés, no sabe que salió: lo manda con otro id, y se hace dos veces.
 
 ```json
-{"type":"command","v":1,"command_id":"c7","host_epoch":3,"expires_at_ms":1790000000000,"command":{"type":"issue.read","repo":"acme/demo","number":12}}
-{"type":"event","v":1,"event_id":"e9","host_epoch":3,"at_ms":1789999990000,"event":{"type":"issue.seen","command_id":"c7","result":{"effect":"unknown","detail":"se cortó la red"}}}
+{"type":"command","v":1,"factory":"f-3b1c","command_id":"c7","host_epoch":3,"expires_at_ms":1790000000000,"command":{"type":"issue.read","repo":"acme/demo","number":12}}
+{"type":"event","v":1,"factory":"f-3b1c","event_id":"e9","host_epoch":3,"at_ms":1789999990000,"event":{"type":"issue.seen","command_id":"c7","result":{"effect":"unknown","detail":"se cortó la red"}}}
 ```
 
 - **Un campo desconocido se rechaza**, igual que uno que falta. Lo que un tercero quiera agregar va en `ext`, que no se mira. Se garantiza su valor, no su escritura: puede cambiar el orden de las claves, y `1.0` puede volver como `1`. Un número que perdería cifras se rechaza: va como texto. Si un mensaje tiene dos errores, cada lenguaje puede señalar uno distinto.
@@ -89,7 +90,8 @@ Los mensajes se pierden, se repiten y llegan en cualquier orden. Esto hace un ad
 - **Si crear o enviar no se pueden repetir,** el que tiene memoria y ya empezó busca cómo salió, y si no aparece contesta `unknown`. Eso queda para una persona, y por eso no se acepta en serio.
 - **Un envío cuyo turno se canceló no se hace otra vez:** con memoria, si no empezó es `none`, y si empezó se busca.
 - **Un `none` se anota,** y ese comando no empieza nunca más. Si no era el primer intento, no poder ahora es `unknown`, no `none`.
-- **De a uno por `command_id`.** Mira y anota en un solo paso. Si todavía está en eso, contesta al terminar.
+- **El mismo id con otro contenido lo rechaza el adaptador.** No puede confiar en que lo note el servicio: alguno ignora el cambio y contesta como si nada.
+- **De a uno por comando.** Mira y anota en un solo paso. Si todavía está en eso, contesta al terminar.
 - **Los que solo miran** (`turn.inspect`, `machines.observe`, `issue.read`, `change.read`, `branch.read`) se hacen de nuevo cada vez.
 
 Cada celda, para cada comando, tiene su caso en [`entregas.ndjson`](casos/entregas.ndjson). Si llegan un `done` y un `none` del mismo comando, alguien mintió: vale el `done`, en cualquier orden, y se avisa.
@@ -100,17 +102,17 @@ Cada celda, para cada comando, tiene su caso en [`entregas.ndjson`](casos/entreg
 
 | Qué pasa | Respuesta |
 |---|---|
-| El envío no está | `done` con `absent`. Con memoria es una promesa: lo anota, y ese envío ya no entra. Sin ella es solo lo que se ve ahora |
+| El envío no está | `done` con `absent`. Con memoria **cierra ese turno para siempre**, también si solo se lo miró: lo anota, y ese envío ya no entra. Sin ella es solo lo que se ve ahora |
 | Entró, o pudo haber entrado, y la sesión ya no se puede leer | `done` con `unreachable` |
 | No se pudo preguntar; más tarde quizá sí. O empezó a enviarlo y todavía no se ve | `unknown` |
 
-**Cancelar con un envío en duda.** La orden se cancela en el momento, y el envío no se repite. La máquina sigue ocupada hasta que una de estas cosas la libera:
+**Qué libera la máquina.** Cancelar la orden no la libera, y el envío en duda no se repite. La libera una de estas cosas, y siempre del **turno en curso** de esa sesión:
 
-- un final de ese turno: `answered`, `failed` o `cancelled`;
-- `absent`, de un adaptador con memoria: `turn.cancel` deja una marca, y ese envío ya no entra;
-- `session.archived` con `done`, que quiere decir que en esa sesión no corre ni puede entrar nada.
+- un final: `answered`, `failed` o `cancelled`. El de un turno anterior no cuenta;
+- `absent`, de un adaptador con memoria;
+- `session.archived` con `done`: en esa sesión no corre ni puede entrar ningún turno.
 
-Sin memoria y sin saber archivar, si el envío nunca aparece, la libera una persona.
+Que no corra un turno no dice que no quede un **proceso** suelto. Eso solo lo promete un adaptador que declara `cage`. Sin eso, cuánto esperar es política, y no está acá.
 
 **Cancelar con un crear en duda.** Si crear es `inert`, alcanza con no esperarlo más: si la sesión aparece, da `lost` y se limpia. Si no, se repite hasta conocerla, y se archiva.
 
@@ -140,7 +142,9 @@ Un **agente** usa la factory desde afuera. Un **intento** es un agente que abri�
 
 - **Una sesión de más no se confunde.** Si repetir un crear dejó otra, da `lost`: es para limpiar. La que ya se aceptó da `late`: está en uso.
 - **El envío y el turno son dos cosas.** `turn.submitted` dice si el mensaje entró. `turn.state`, cómo va.
-- **Todo final de un turno dice cuántos mensajes ajenos tuvo.** Un veredicto con mensajes de otros no es independiente. El que no declaró que puede contarlos dice `null`.
+- **Todo final de un turno dice cuántas entradas ajenas hubo.** Cuenta todo lo que el agente pudo leer y no mandó la factory: antes del primer envío, entre turnos y durante. Un veredicto con entradas ajenas no es independiente. El que no declaró que puede contarlas dice `null`.
+- **Una falla dice de quién es, y en qué se apoya.** Ante la duda es `unknown`, nunca `infrastructure`.
+- **Una respuesta no repite de qué issue o cambio es.** Lo dice el comando que contesta: así no se pueden contradecir.
 - **El encargo viaja como plantilla, campos y texto, con un hash de los tres.** Así se comprueba qué se le dijo a cada rol sin guardar el texto.
 - **Una prueba dice su clase:** `machine`, con quién y cómo la comprobó, o `attested`, con qué agente la afirmó. Afirmar no es comprobar.
 - **La ocupación es de cada máquina:** no poder ver una no esconde a las demás.
@@ -158,4 +162,4 @@ node factory/ci/blood.mjs formal              # el modelo de las entregas
 
 Cada línea de `casos/` es un caso: qué se comprueba (`check`), lo que ya se sabe (`given`), el mensaje y qué tiene que dar (`gives`). Un caso nuevo corre en los dos lenguajes sin tocar código.
 
-[`delivery_tests.blood`](../factory/delivery_tests.blood) explora un comando y su cancelación con dos hosts, un adaptador que se corta mientras su pedido sigue vivo, y una red que pierde, repite y desordena. Usa las mismas reglas: si una se rompe, muestra los pasos.
+[`delivery_tests.blood`](../factory/delivery_tests.blood) explora un comando y su cancelación en dos turnos, con dos hosts, un adaptador que se corta mientras su pedido sigue vivo, y una red que pierde, repite y desordena. Usa las mismas reglas: si una se rompe, muestra los pasos.

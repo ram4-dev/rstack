@@ -105,8 +105,8 @@ test "los casos compartidos" {
 }
 
 test "no se escribe algo que del otro lado no se lee" {
-    let big = write<ToAdapter>(.Welcome { v: .V1, host_epoch: 9_007_199_254_740_992, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
+    let big = write<ToAdapter>(.Welcome { v: .V1, adapter: Id { text: "a" }, factory: Id { text: "f" }, host_epoch: 9_007_199_254_740_992, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
     assert big == "no: host_epoch"
-    let fits = write<ToAdapter>(.Welcome { v: .V1, host_epoch: 9_007_199_254_740_991, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
-    assert fits == "{\"type\":\"welcome\",\"v\":1,\"host_epoch\":9007199254740991}"
+    let fits = write<ToAdapter>(.Welcome { v: .V1, adapter: Id { text: "a" }, factory: Id { text: "f" }, host_epoch: 9_007_199_254_740_991, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
+    assert fits == "{\"type\":\"welcome\",\"v\":1,\"adapter\":\"a\",\"factory\":\"f\",\"host_epoch\":9007199254740991}"
 }

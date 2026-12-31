@@ -8,7 +8,7 @@ namespace factory
 
 // ─── Identidad ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// De un adaptador, opaco: se guarda y se devuelve igual, sin mirarlo.
+/// De un adaptador, opaco: se guarda y se devuelve igual, sin mirarlo. `adapter`: el nombre que le dijo `Welcome`.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Ref { pub adapter: Id, pub value: Id }
@@ -35,9 +35,9 @@ pub enum Create { Idempotent, Inert, StartsWork }
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Facts {
-    /// Anota cada comando antes de empezarlo y su resultado al terminar, y no lo pierde si se corta.
+    /// Anota cada comando, por factory, antes de empezarlo y su resultado al terminar, y no lo pierde si se corta.
     pub remembers: bool,
-    /// Guarda la mayor época que vio donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo.
+    /// Guarda la mayor época que vio de cada factory donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo.
     pub shared_epoch: bool,
 }
 /// Los de `execution`.
@@ -45,12 +45,13 @@ pub struct Facts {
 @std.Json(deny_unknown_fields)
 pub struct ExecutionFacts {
     pub create: Create,
-    /// Un envío repetido con el mismo `command_id` entra una sola vez.
+    /// Un envío repetido con la misma factory y el mismo `command_id` entra una sola vez.
     pub submit_idempotent: bool,
     pub remembers: bool,
     pub shared_epoch: bool,
 }
 
+/// `Cage`: cuando un turno termina, no queda ningún proceso suyo suelto.
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum ExecutionCapability { Archive, Continue, Workspace, Cage, ForeignInputs, TypedFailures, Push, Usage }
@@ -94,12 +95,13 @@ pub struct Ports {
     @std.Json(omit_empty) pub triggers: Option<Port<TriggersCapability, Nothing>>,
 }
 
-/// Lo primero que dice un adaptador. Hasta que se le contesta, no recibe nada.
+/// Lo primero que dice un adaptador. Hasta que se le contesta, no recibe nada. `adapter`: cómo
+/// se llama a sí mismo, para mostrar; el nombre que vale se lo dice `Welcome`.
 @derive(std.Json)
 @std.Json(tag: "type", deny_unknown_fields)
 pub enum Hello {
     @std.Json(rename: "hello")
-    Hello { v: One, adapter: Id, build: str, ports: Ports, @std.Json(omit_empty) ext: Option<std.json.Value> },
+    Hello { v: One, adapter: str, build: str, ports: Ports, @std.Json(omit_empty) ext: Option<std.json.Value> },
 }
 
 // ─── Resultados ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -155,11 +157,11 @@ pub struct Usage {
     pub estimated: bool,
 }
 
-/// De quién es un fallo.
+/// De quién es un fallo. Ante la duda es `Unknown`, nunca `Infrastructure`.
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum Cause { Agent, Model, ProviderLimit, Infrastructure, Unknown }
-/// En qué se apoya la causa.
+/// En qué se apoya la causa: se lo dijeron, lo vio, o lo leyó en un texto. Qué fue va en `detail`.
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum Basis { Typed, Observed, Text }
@@ -168,8 +170,8 @@ pub enum Basis { Typed, Observed, Text }
 @std.Json(rename_all: "snake_case")
 pub enum Stopper { Factory, Other }
 
-/// `foreign_inputs`, en los tres finales: mensajes de otros que entraron en el turno. `None`: no se sabe, y no vale
-/// por cero.
+/// `foreign_inputs`, en los tres finales: cuántas cosas que no mandó la factory pudo haber leído el agente hasta el final
+/// de ese turno, antes del primer envío, entre turnos y durante. `None`: no se sabe, y no vale por cero.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
 pub enum TurnState {
@@ -242,7 +244,7 @@ pub struct Machine {
     pub access: Access,
     pub measure: Option<Measure>,
     /// Todas las sesiones que trabajan ahí, de quien sean. `None`: no se sabe. Vacía: consta que no hay ninguna.
-    /// `attempt: None`: no es de la factory, o no lo sabe.
+    /// `attempt: None`: no es de esta factory, o no lo sabe.
     pub occupancy: Option<Vec<Occupant>>,
 }
 @derive(Eq, Hash, Show, std.Json)
@@ -257,11 +259,10 @@ pub struct IssueRef { pub repo: Id, pub number: u64 }
 @derive(Copy, Eq, Hash, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum IssueState { Open, Completed, Discarded }
+/// No repite de qué issue es: lo dice el comando que contesta.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Issue {
-    pub repo: Id,
-    pub number: u64,
     pub author: Id,
     pub state: IssueState,
     pub labels: Vec<str>,
@@ -292,8 +293,6 @@ pub struct Check {
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Change {
-    pub repo: Id,
-    pub number: u64,
     pub head: Sha,
     pub base: Id,
     pub draft: bool,
@@ -376,7 +375,7 @@ pub enum Command {
     MachinesObserve { max_age_ms: u64 },
     @std.Json(rename: "issue.read")
     IssueRead { repo: Id, number: u64 },
-    /// `mark` va escondida en el comentario. Antes de comentar se busca: si ya está, es `Done`.
+    /// `mark` va escondida en el comentario, con la factory. Antes de comentar se busca: si ya está, es `Done`.
     @std.Json(rename: "issue.comment")
     IssueComment { repo: Id, number: u64, mark: Id, text: str },
     @std.Json(rename: "issue.label")
@@ -444,7 +443,7 @@ pub enum Event {
     /// Un aviso que nadie pidió.
     @std.Json(rename: "turn.changed")
     TurnChanged { attempt: Id, turn: Turn, session: Ref, state: TurnState },
-    /// `Done`: en esa sesión ya no corre nada, ni puede entrar nada.
+    /// `Done`: en esa sesión ya no corre ningún turno, ni puede entrar otro. De los procesos sueltos no dice nada.
     @std.Json(rename: "session.archived")
     SessionArchived { command_id: Id, result: Effect<Nothing, Refusal> },
     @std.Json(rename: "machines.observed")
@@ -478,17 +477,22 @@ pub enum Event {
 // ─── Sobres ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Lo que recibe un adaptador.
+///
+/// `factory`: de cuál es un mensaje. Es un id que se crea una sola vez, con su carpeta de estado. Las épocas, los
+/// `command_id`, las marcas y los `question_id` son de cada una: dos que usan el mismo adaptador no se mezclan.
 @derive(std.Json)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum ToAdapter {
-    Welcome { v: One, host_epoch: u64, @std.Json(omit_empty) ext: Option<std.json.Value> },
+    /// `adapter`: el nombre que le da la config. Es el que va en cada `Ref`.
+    Welcome { v: One, adapter: Id, factory: Id, host_epoch: u64, @std.Json(omit_empty) ext: Option<std.json.Value> },
     /// Lo que falta para lo que está configurado: esa parte no arranca.
     Refused { v: One, missing: Vec<Id>, @std.Json(omit_empty) ext: Option<std.json.Value> },
     Command {
         v: One,
+        factory: Id,
         /// Se repite con el mismo, y el mismo `command`, hasta que un evento lo cierra.
         command_id: Id,
-        /// Quién manda sobre la carpeta de estado: crece con cada host.
+        /// Quién manda sobre esa carpeta de estado: crece con cada host.
         host_epoch: u64,
         /// De esta entrega, no del comando: si llega más tarde, no se empieza. Es para no hacer algo viejo, nada más.
         expires_at_ms: u64,
@@ -503,6 +507,8 @@ pub enum ToAdapter {
 pub enum EventEnvelope {
     Event {
         v: One,
+        /// A cuál le habla.
+        factory: Id,
         /// Repetido con el mismo no cuenta dos veces.
         event_id: Id,
         /// La que le dio el host. Cuál es la vigente lo sabe el host, no este campo.
@@ -588,6 +594,11 @@ impl Message for ToAdapter {
     fn problem(x: Self) -> Option<str> {
         match x {
             .Command { command: .TurnSubmit { assignment, .. }, .. } => assignment.problem(),
+            // Una prueba de otro commit no prueba nada de este.
+            .Command { command: .CheckPublish { head, evidence, .. }, .. } => {
+                for proof in evidence.proofs { if proof.head() != head { return .Some("head") } }
+                .None
+            },
             _ => .None,
         }
     }
@@ -595,6 +606,10 @@ impl Message for ToAdapter {
 
 @derive(std.Json)
 priv struct Said { priv template: Id, priv fields: Vec<Field>, priv text: str }
+
+priv fn Proof.head(p: Proof) -> Sha {
+    match p { .Machine { head, .. } | .Attested { head, .. } => head.clone() }
+}
 
 priv fn Assignment.problem(a: Assignment) -> Option<str> {
     let names: Set<str> = Set.new()
