@@ -1,0 +1,631 @@
+/// El contrato de RStack Factory, versión 1: qué se dicen el host, los adaptadores y los clientes. Solo formas.
+/// Un mensaje por línea, en JSON. `adapters/protocol.ts` tiene las mismas; se explican en `protocol/README.md`.
+///
+/// Todo campo está siempre: `null` es «no se sabe» o «no hay», nunca cero ni vacío. Las excepciones son `ext` y los
+/// puertos que un adaptador no tiene. Todo número es un entero desde 0: `_milli` son milésimas de la unidad que dice el
+/// nombre, y `_micro`, millonésimas.
+namespace factory
+
+// ─── Identidad ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// De un adaptador, opaco: se guarda y se devuelve igual, sin mirarlo. `adapter`: el nombre que le dijo `Welcome`.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Ref { pub adapter: Id, pub value: Id }
+
+/// `Agent`: uno que usa la factory. `Attempt`: uno que abrió la factory, para una orden.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ActorKind { Person, Agent, Attempt }
+
+/// Quién pide o contesta.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Actor { pub kind: ActorKind, pub id: Id }
+
+// ─── Saludo ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Qué pasa si se repite un crear. `Idempotent`: es la misma sesión. `Inert`: puede ser otra, que no hace nada hasta su
+/// primer envío. `StartsWork`: puede ser otra, que ya trabaja.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Create { Idempotent, Inert, StartsWork }
+
+/// Lo que un adaptador promete de un puerto.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Facts {
+    /// Anota cada comando, por factory, antes de empezarlo y su resultado al terminar, y no lo pierde si se corta.
+    pub remembers: bool,
+    /// Guarda la mayor época que vio de cada factory donde la ven todos los hosts que lo usan. Sin eso, nada frena a uno viejo.
+    pub shared_epoch: bool,
+}
+/// Los de `execution`.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ExecutionFacts {
+    pub create: Create,
+    /// Un envío repetido con la misma factory y el mismo `command_id` entra una sola vez.
+    pub submit_idempotent: bool,
+    /// Sus agentes corren con otro usuario que el host: no pueden escribir su carpeta de estado.
+    pub separate_user: bool,
+    pub remembers: bool,
+    pub shared_epoch: bool,
+}
+
+/// `Cage`: cuando un turno termina, no queda ningún proceso suyo suelto.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ExecutionCapability { Archive, Continue, Workspace, Cage, ForeignInputs, TypedFailures, Push, Usage }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum MachinesCapability { Occupancy, Identity }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ScmCapability { Comment, Label, Ready, Rules }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ChecksCapability { ReadOwn }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum HumanCapability { Options, Grant }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum UsageCapability { Limits, Cost }
+/// `Keep`: guarda cada disparo y lo repite hasta que le acusan recibo. Sin esto, uno se puede perder.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum TriggersCapability { Schedule, Label, Webhook, Keep }
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Nothing {}
+
+/// Lo que se dice de un puerto. `facts`: `None` si no los sabe, y así no entra.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Port<C, F> { pub major: u64, pub minor: u64, pub capabilities: Vec<C>, pub facts: F }
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Ports {
+    @std.Json(omit_empty) pub execution: Option<Port<ExecutionCapability, Option<ExecutionFacts>>>,
+    @std.Json(omit_empty) pub machines: Option<Port<MachinesCapability, Nothing>>,
+    @std.Json(omit_empty) pub scm: Option<Port<ScmCapability, Option<Facts>>>,
+    @std.Json(omit_empty) pub checks: Option<Port<ChecksCapability, Option<Facts>>>,
+    @std.Json(omit_empty) pub human: Option<Port<HumanCapability, Option<Facts>>>,
+    @std.Json(omit_empty) pub usage: Option<Port<UsageCapability, Nothing>>,
+    @std.Json(omit_empty) pub triggers: Option<Port<TriggersCapability, Nothing>>,
+}
+
+/// Lo primero que dice un adaptador. Hasta que se le contesta, no recibe nada. `adapter`: cómo
+/// se llama a sí mismo, para mostrar; el nombre que vale se lo dice `Welcome`.
+@derive(std.Json)
+@std.Json(tag: "type", deny_unknown_fields)
+pub enum Hello {
+    @std.Json(rename: "hello")
+    Hello { v: One, adapter: str, build: str, ports: Ports, @std.Json(omit_empty) ext: Option<std.json.Value> },
+}
+
+// ─── Resultados ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Refusal {
+    /// No declaró que sabe hacerlo.
+    Unsupported,
+    /// Nombra algo de otro adaptador.
+    Invalid,
+    /// Ese turno se canceló antes de que el envío entrara.
+    Cancelled,
+    Policy,
+    Permission,
+    Capacity,
+    Gone,
+    /// El commit ya no es el que se nombró.
+    Moved,
+}
+/// Por qué no se contesta cómo está un turno.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum NotRead { Unsupported, Invalid }
+
+/// `None`: no pasó, y ese comando ya no va a pasar. De uno que cambia algo, solo lo puede decir un adaptador con
+/// memoria. `Unknown`: no se sabe. No cierra nada: se repite el mismo comando.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "effect", rename_all: "snake_case", deny_unknown_fields)
+pub enum Effect<T, W> { Done { value: T }, None { why: W, detail: str }, Unknown { detail: str } }
+
+// ─── execution: sesiones de agentes ──────────────────────────────────────────────────────────────────────────────
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Field { pub name: Id, pub value: str }
+
+/// Lo que se le dice a un rol. `sha256` es el de `{"template":…,"fields":…,"text":…}`, escrito como en un mensaje: ata
+/// las tres cosas.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Assignment { pub template: Id, pub fields: Vec<Field>, pub text: str, pub sha256: Sha256 }
+
+/// Cada cuenta que no se informe es `None`.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Usage {
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
+    pub cost_usd_micro: Option<u64>,
+    pub estimated: bool,
+}
+
+/// De quién es un fallo. Ante la duda es `Unknown`, nunca `Infrastructure`.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Cause { Agent, Model, ProviderLimit, Infrastructure, Unknown }
+/// En qué se apoya la causa: se lo dijeron, lo vio, o lo leyó en un texto. Qué fue va en `detail`.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Basis { Typed, Observed, Text }
+/// `Factory`: lo pidió ella.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Stopper { Factory, Other }
+
+/// `foreign_inputs`, en los tres finales: cuántas cosas que no mandó la factory pudo haber leído el agente hasta el final
+/// de ese turno, antes del primer envío, entre turnos y durante. `None`: no se sabe, y no vale por cero.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
+pub enum TurnState {
+    /// El envío no está. Con memoria es definitivo: tampoco va a entrar. Sin ella es solo lo que se ve ahora.
+    Absent {},
+    Queued {},
+    Running {},
+    // Los tres finales.
+    Answered { text: str, usage: Option<Usage>, foreign_inputs: Option<u64> },
+    Failed { cause: Cause, basis: Basis, detail: str, resets_at_ms: Option<u64>, foreign_inputs: Option<u64> },
+    Cancelled { by: Stopper, foreign_inputs: Option<u64> },
+    /// Se pidió cancelar y no se frenó: lleva además trabajo ajeno. Sigue.
+    Shared { others: u64 },
+    /// El envío entró, o pudo haber entrado, y la sesión ya no se puede leer: volver a preguntar no sirve.
+    Unreachable { detail: str },
+}
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Model { pub id: Id, pub reasoning: Option<str> }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "is", rename_all: "snake_case", deny_unknown_fields)
+pub enum At { Branch { branch: Id, from: Id }, Commit { commit: Sha } }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Workspace { pub repo: Id, pub at: At }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum WorkspaceState { Ready, Making, None }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Created { pub session: Ref, pub workspace: WorkspaceState }
+
+// ─── machines: inventario y medición ─────────────────────────────────────────────────────────────────────────────
+
+/// Cada dato que la máquina no diga es `None`.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Measure {
+    pub at_ms: u64,
+    pub cores: Option<u64>,
+    pub cpu_percent_milli: Option<u64>,
+    pub load_per_core_milli: Option<u64>,
+    pub cpu_wait_percent_milli: Option<u64>,
+    pub ram_gb_milli: Option<u64>,
+    pub ram_total_gb_milli: Option<u64>,
+    pub swap_used_gb_milli: Option<u64>,
+    pub swap_total_gb_milli: Option<u64>,
+    pub memory_pressure: Option<bool>,
+    pub disk_gb_milli: Option<u64>,
+    /// Lo que comandos pesados reservaron y todavía no usan.
+    pub promised_gb_milli: Option<u64>,
+}
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Access { Usable, Denied, Offline }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Occupant { pub session: Ref, pub attempt: Option<Id> }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Machine {
+    pub r#ref: Ref,
+    pub name: str,
+    /// Para reconocer una misma máquina con dos nombres.
+    pub identity: Option<Id>,
+    /// Cómo se llega. Texto para mostrar: nada se decide con él.
+    pub transport: str,
+    pub access: Access,
+    pub measure: Option<Measure>,
+    /// Todas las sesiones que trabajan ahí, de quien sean. `None`: no se sabe. Vacía: consta que no hay ninguna.
+    /// `attempt: None`: no es de esta factory, o no lo sabe.
+    pub occupancy: Option<Vec<Occupant>>,
+}
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Observed { pub machines: Vec<Machine> }
+
+// ─── scm: issues, cambios y reglas del repo ──────────────────────────────────────────────────────────────────────
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct IssueRef { pub repo: Id, pub number: u64 }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum IssueState { Open, Completed, Discarded }
+/// No repite de qué issue es: lo dice el comando que contesta.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Issue {
+    pub author: Id,
+    pub state: IssueState,
+    pub labels: Vec<str>,
+    /// Los que todavía lo frenan, también de otro repo. Uno descartado sigue frenando.
+    pub blocked_by: Vec<IssueRef>,
+    pub body_sha256: Sha256,
+}
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ChangeState { Open, Merged, Closed }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Mergeable { Yes, No, Unknown }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum CheckState { Success, Failure, Neutral, Pending, Other }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Check {
+    pub name: Id,
+    /// Quién lo publicó, por id: el nombre lo puede usar cualquiera. `None`: no se sabe.
+    pub publisher: Option<Id>,
+    pub head: Sha,
+    pub conclusion: CheckState,
+    pub required: bool,
+}
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Change {
+    pub head: Sha,
+    pub base: Id,
+    pub draft: bool,
+    pub state: ChangeState,
+    pub files: Vec<str>,
+    pub mergeable: Mergeable,
+    pub checks: Vec<Check>,
+}
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct RequiredCheck { pub name: Id, pub publisher: Option<Id> }
+/// Los frenos de una rama que no dependen de un modelo.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct BranchRules {
+    pub requires_change: bool,
+    pub required_checks: Vec<RequiredCheck>,
+    /// Si alguien puede saltearlos. `None`: no se sabe.
+    pub bypass: Option<bool>,
+}
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Written { pub url: Option<str> }
+
+// ─── checks: publicar lo que la factory ya decidió ───────────────────────────────────────────────────────────────
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Conclusion { Success, Failure, Neutral }
+/// `Machine`: la comprobó un programa, y dice cuál y cómo. `Attested`: la afirmó un agente, y dice en qué intento.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "class", rename_all: "snake_case", deny_unknown_fields)
+pub enum Proof {
+    Machine { gate: Id, head: Sha, holds: bool, by: Id, how: Id },
+    Attested { gate: Id, head: Sha, holds: bool, attempt: Id },
+}
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Evidence { pub attempt: Id, pub verdict_id: Id, pub summary: str, pub proofs: Vec<Proof> }
+/// `earlier`: lo que ya había con ese nombre en ese commit. `None`: no lo puede ver.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Published { pub earlier: Option<Vec<Conclusion>> }
+
+// ─── human, usage y triggers ─────────────────────────────────────────────────────────────────────────────────────
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum QuestionKind { Decision, Blocked, Grant }
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Choice { pub id: Id, pub label: str }
+/// Quién contestó una pregunta. De un agente se dice su sesión: si es un intento de la factory lo decide el host.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "kind", rename_all: "snake_case", deny_unknown_fields)
+pub enum Answerer { Person { id: Id }, Agent { session: Ref } }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Window { pub minutes: u64, pub percent_milli: u64, pub resets_at_ms: Option<u64> }
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum TriggerKind { Schedule, Label, Webhook }
+
+// ─── Comandos y eventos ──────────────────────────────────────────────────────────────────────────────────────────
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "type", deny_unknown_fields)
+pub enum Command {
+    /// `machine`: la que eligió la factory. El adaptador no la cambia.
+    @std.Json(rename: "session.create")
+    SessionCreate { attempt: Id, machine: Ref, role: Id, model: Model, workspace: Option<Workspace> },
+    /// El turno 1 estrena la sesión; los demás la continúan.
+    @std.Json(rename: "turn.submit")
+    TurnSubmit { attempt: Id, turn: Turn, session: Ref, assignment: Assignment },
+    @std.Json(rename: "turn.inspect")
+    TurnInspect { attempt: Id, turn: Turn, session: Ref },
+    @std.Json(rename: "turn.cancel")
+    TurnCancel { attempt: Id, turn: Turn, session: Ref },
+    @std.Json(rename: "session.archive")
+    SessionArchive { session: Ref },
+    @std.Json(rename: "machines.observe")
+    MachinesObserve { max_age_ms: u64 },
+    @std.Json(rename: "issue.read")
+    IssueRead { repo: Id, number: u64 },
+    /// `mark` va escondida en el comentario, con la factory. Antes de comentar se busca: si ya está, es `Done`.
+    @std.Json(rename: "issue.comment")
+    IssueComment { repo: Id, number: u64, mark: Id, text: str },
+    @std.Json(rename: "issue.label")
+    IssueLabel { repo: Id, number: u64, add: Vec<Id>, remove: Vec<Id> },
+    @std.Json(rename: "change.read")
+    ChangeRead { repo: Id, number: u64 },
+    @std.Json(rename: "change.ready")
+    ChangeReady { repo: Id, number: u64, expect_head: Sha, ready: bool },
+    @std.Json(rename: "branch.read")
+    BranchRead { repo: Id, branch: Id },
+    @std.Json(rename: "check.publish")
+    CheckPublish { repo: Id, head: Sha, name: Id, conclusion: Conclusion, evidence: Evidence },
+    /// `remind_after_ms`: pasado ese tiempo se recuerda. La orden sigue bloqueada: el silencio nunca es un sí.
+    @std.Json(rename: "human.ask")
+    HumanAsk {
+        /// Preguntar otra vez con el mismo no muestra otra pregunta, y trae la respuesta si ya la hay.
+        question_id: Id,
+        order: Id,
+        issue: Option<IssueRef>,
+        kind: QuestionKind,
+        text: str,
+        options: Vec<Choice>,
+        remind_after_ms: u64,
+    },
+    @std.Json(rename: "human.notify")
+    HumanNotify { order: Id, text: str },
+    @std.Json(rename: "human.withdraw")
+    HumanWithdraw { question_id: Id },
+}
+
+/// Qué comando se mandó, sin lo que llevaba.
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum CommandName {
+    @std.Json(rename: "session.create") SessionCreate,
+    @std.Json(rename: "turn.submit") TurnSubmit,
+    @std.Json(rename: "turn.inspect") TurnInspect,
+    @std.Json(rename: "turn.cancel") TurnCancel,
+    @std.Json(rename: "session.archive") SessionArchive,
+    @std.Json(rename: "machines.observe") MachinesObserve,
+    @std.Json(rename: "issue.read") IssueRead,
+    @std.Json(rename: "issue.comment") IssueComment,
+    @std.Json(rename: "issue.label") IssueLabel,
+    @std.Json(rename: "change.read") ChangeRead,
+    @std.Json(rename: "change.ready") ChangeReady,
+    @std.Json(rename: "branch.read") BranchRead,
+    @std.Json(rename: "check.publish") CheckPublish,
+    @std.Json(rename: "human.ask") HumanAsk,
+    @std.Json(rename: "human.notify") HumanNotify,
+    @std.Json(rename: "human.withdraw") HumanWithdraw,
+}
+
+/// Los que contestan un comando traen su `command_id`.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "type", deny_unknown_fields)
+pub enum Event {
+    @std.Json(rename: "session.created")
+    SessionCreated { command_id: Id, result: Effect<Created, Refusal> },
+    /// Si el envío entró. Cómo va el turno lo dice `turn.state`.
+    @std.Json(rename: "turn.submitted")
+    TurnSubmitted { command_id: Id, result: Effect<Nothing, Refusal> },
+    /// Contesta a `turn.inspect` y a `turn.cancel`. `Unknown`: no se pudo preguntar, y más tarde quizá sí. `None` nunca
+    /// dice cómo está el turno.
+    @std.Json(rename: "turn.state")
+    TurnStateSeen { command_id: Id, result: Effect<TurnState, NotRead> },
+    /// Un aviso que nadie pidió.
+    @std.Json(rename: "turn.changed")
+    TurnChanged { attempt: Id, turn: Turn, session: Ref, state: TurnState },
+    /// `Done`: en esa sesión ya no corre ningún turno, ni puede entrar otro. De los procesos sueltos no dice nada.
+    @std.Json(rename: "session.archived")
+    SessionArchived { command_id: Id, result: Effect<Nothing, Refusal> },
+    @std.Json(rename: "machines.observed")
+    MachinesObserved { command_id: Id, result: Effect<Observed, Refusal> },
+    @std.Json(rename: "issue.seen")
+    IssueSeen { command_id: Id, result: Effect<Issue, Refusal> },
+    @std.Json(rename: "change.seen")
+    ChangeSeen { command_id: Id, result: Effect<Change, Refusal> },
+    @std.Json(rename: "branch.seen")
+    BranchSeen { command_id: Id, result: Effect<BranchRules, Refusal> },
+    /// Contesta a los de `scm` que escriben.
+    @std.Json(rename: "scm.done")
+    ScmDone { command_id: Id, result: Effect<Written, Refusal> },
+    @std.Json(rename: "check.published")
+    CheckPublished { command_id: Id, result: Effect<Published, Refusal> },
+    /// Si la pregunta, el aviso o el retiro llegaron. Que haya llegado no cierra una pregunta.
+    @std.Json(rename: "human.done")
+    HumanDone { command_id: Id, result: Effect<Nothing, Refusal> },
+    /// `command_id`: el de la pregunta. Se guarda hasta que le acusan recibo o la pregunta se cierra, y si se repite
+    /// `human.ask` se vuelve a decir. `by`: quién contestó, comprobado por el adaptador.
+    @std.Json(rename: "human.answered")
+    HumanAnswered { command_id: Id, question_id: Id, option: Option<Id>, text: str, by: Answerer },
+    @std.Json(rename: "limits.seen")
+    LimitsSeen { account: Id, provider: Id, windows: Vec<Window> },
+    /// El tiempo también es un dato: el núcleo no lee ningún reloj.
+    @std.Json(rename: "clock.tick")
+    ClockTick {},
+    @std.Json(rename: "trigger.fired")
+    TriggerFired { trigger: Id, by: TriggerKind, fired_for_ms: u64 },
+}
+
+// ─── Sobres ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Lo que recibe un adaptador.
+///
+/// `factory`: de cuál es un mensaje. Es un id que se crea una sola vez, con su carpeta de estado. Las épocas, los
+/// `command_id`, las marcas y los `question_id` son de cada una: dos que usan el mismo adaptador no se mezclan.
+@derive(std.Json)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum ToAdapter {
+    /// `adapter`: el nombre que le da la config. Es el que va en cada `Ref`.
+    Welcome { v: One, adapter: Id, factory: Id, host_epoch: u64, @std.Json(omit_empty) ext: Option<std.json.Value> },
+    /// Lo que falta para lo que está configurado: esa parte no arranca.
+    Refused { v: One, missing: Vec<Id>, @std.Json(omit_empty) ext: Option<std.json.Value> },
+    Command {
+        v: One,
+        factory: Id,
+        /// Se repite con el mismo, y el mismo `command`, hasta que un evento lo cierra.
+        command_id: Id,
+        /// Quién manda sobre esa carpeta de estado: crece con cada host.
+        host_epoch: u64,
+        /// De esta entrega, no del comando: si llega más tarde, no se empieza. Es para no hacer algo viejo, nada más.
+        expires_at_ms: u64,
+        command: Command,
+        @std.Json(omit_empty) ext: Option<std.json.Value>,
+    },
+    /// Acuse de recibo: ese evento quedó anotado, y no hace falta repetirlo.
+    Received { v: One, factory: Id, host_epoch: u64, event_id: Id, @std.Json(omit_empty) ext: Option<std.json.Value> },
+}
+
+/// Lo que dice un adaptador después del saludo. No dice quién es: eso lo pone el host.
+@derive(std.Json)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum EventEnvelope {
+    Event {
+        v: One,
+        /// A cuál le habla.
+        factory: Id,
+        /// Repetido con el mismo, aunque cambie la época, no cuenta dos veces.
+        event_id: Id,
+        /// La que le dio el host, al entregarlo: no la de cuando pasó. Cuál es la vigente lo sabe el host, no este campo.
+        host_epoch: u64,
+        /// Cuándo pasó.
+        at_ms: u64,
+        event: Event,
+        @std.Json(omit_empty) ext: Option<std.json.Value>,
+    },
+}
+
+// ─── Pedidos de clientes: otro canal ─────────────────────────────────────────────────────────────────────────────
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Priority { Normal, High }
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Complexity { Low, Medium, High }
+/// `Draining`: no toma nada nuevo y termina lo que tiene.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Authority { Factory, Draining, External }
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(tag: "type", deny_unknown_fields)
+pub enum Request {
+    @std.Json(rename: "order.submit")
+    OrderSubmit {
+        order: Id,
+        workflow: Id,
+        repo: Id,
+        issue: Option<u64>,
+        brief: str,
+        priority: Priority,
+        complexity: Complexity,
+        ram_gb_milli: Option<u64>,
+    },
+    @std.Json(rename: "order.cancel")
+    OrderCancel { order: Id },
+    /// Una persona miró una orden bloqueada y la deja seguir.
+    @std.Json(rename: "order.resume")
+    OrderResume { order: Id },
+    @std.Json(rename: "scope.set")
+    ScopeSet { repo: Id, authority: Authority },
+    /// Una máquina sin workflow.
+    @std.Json(rename: "placement.request")
+    PlacementRequest {
+        ticket: Id,
+        role: Id,
+        repo: Option<Id>,
+        complexity: Option<Complexity>,
+        ram_gb_milli: Option<u64>,
+        avoid: Option<Id>,
+    },
+    @std.Json(rename: "placement.release")
+    PlacementRelease { ticket: Id },
+}
+
+/// Lo que manda un cliente. No dice quién es: eso lo pone el host.
+@derive(std.Json)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum RequestEnvelope {
+    Request { v: One, request_id: Id, request: Request, @std.Json(omit_empty) ext: Option<std.json.Value> },
+}
+
+// ─── Sellos del host: lo único que lee el núcleo ─────────────────────────────────────────────────────────────────
+
+@derive(std.Json)
+@std.Json(tag: "type", deny_unknown_fields)
+pub enum Sealed {
+    /// `adapter`: el nombre que le da la config, no el que él diga.
+    @std.Json(rename: "sealed.event")
+    Event { v: One, adapter: Id, seen_at_ms: u64, told: EventEnvelope },
+    @std.Json(rename: "sealed.request")
+    Request { v: One, actor: Actor, seen_at_ms: u64, asked: RequestEnvelope },
+}
+
+impl Message for Hello { fn problem(_x: Self) -> Option<str> { .None } }
+impl Message for EventEnvelope { fn problem(_x: Self) -> Option<str> { .None } }
+impl Message for RequestEnvelope { fn problem(_x: Self) -> Option<str> { .None } }
+impl Message for Sealed { fn problem(_x: Self) -> Option<str> { .None } }
+impl Message for ToAdapter {
+    fn problem(x: Self) -> Option<str> {
+        match x {
+            .Command { command: .TurnSubmit { assignment, .. }, .. } => assignment.problem(),
+            // Una prueba de otro commit no prueba nada de este.
+            .Command { command: .CheckPublish { head, evidence, .. }, .. } => {
+                for proof in evidence.proofs { if proof.head() != head { return .Some("head") } }
+                .None
+            },
+            _ => .None,
+        }
+    }
+}
+
+@derive(std.Json)
+priv struct Said { priv template: Id, priv fields: Vec<Field>, priv text: str }
+
+priv fn Proof.head(p: Proof) -> Sha {
+    match p { .Machine { head, .. } | .Attested { head, .. } => head.clone() }
+}
+
+priv fn Assignment.problem(a: Assignment) -> Option<str> {
+    let names: Set<str> = Set.new()
+    for each in a.fields { if !names.insert(each.name.text.clone()) { return .Some("fields") } }
+    let said = std.json.encode(Said { template: a.template.clone(), fields: a.fields.clone(), text: a.text.clone() })
+    if std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(said))) != a.sha256.text { return .Some("sha256") }
+    .None
+}

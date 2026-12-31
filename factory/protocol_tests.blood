@@ -1,0 +1,114 @@
+/// Los casos de `protocol/casos/`: los mismos que corre `adapters/test/protocol.test.ts`.
+namespace factory
+
+priv const CASES: str = "../protocol/casos"
+
+/// La línea como la escribe quien la leyó. Cada una es la misma que entró, o la de `writes`.
+priv fn again(kind: str, line: str) -> str fails { Unreadable } {
+    match kind {
+        "hello" => write(read<Hello>(line)?)?,
+        "to_adapter" => write(read<ToAdapter>(line)?)?,
+        "event" => write(read<EventEnvelope>(line)?)?,
+        "request" => write(read<RequestEnvelope>(line)?)?,
+        _ => write(read<Sealed>(line)?)?,
+    }
+}
+
+/// Qué dio el caso, en JSON, para compararlo con su `gives`.
+priv fn given_of(case: std.json.Cursor, line: str) -> str fails { std.json.Bad, Unreadable } {
+    match case.field("check")?.as_str()? {
+        "read" => { let _ = again(case.field("as")?.as_str()?, line)?; "\"ok\"" },
+        "greet" => {
+            let terms = case.field("given")?.decode<Terms>()?
+            write(greet(read<Hello>(line)?, terms))?
+        },
+        "command" => std.json.encode(react(case.field("given")?.decode<Receiver>()?, read<ToAdapter>(line)?)),
+        "send" => std.json.encode(may_send(case.field("given")?.decode<Noted>()?, read<ToAdapter>(line)?)),
+        "ends" => std.json.encode(ends_turn(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
+        "ack" => std.json.encode(acknowledges(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
+        "forget" => std.json.encode(may_forget(case.field("given")?.decode<Vec<Epoch>>()?, read<ToAdapter>(line)?)),
+        "event" => std.json.encode(accept_event(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
+        "request" => std.json.encode(accept_request(read<Sealed>(line)?)),
+        other => "no hay una prueba $other",
+    }
+}
+
+priv fn kind_of(case: std.json.Cursor) -> str fails { std.json.Bad } {
+    match case.field("check")?.as_str()? {
+        "read" => case.field("as")?.as_str()?,
+        "greet" => "hello",
+        "command" | "send" | "forget" => "to_adapter",
+        _ => "sealed",
+    }
+}
+
+/// El mismo valor: el orden de las claves y la forma de escribir un número no cuentan.
+priv fn alike(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a, b) {
+        (.Number { .. }, .Number { .. }) => a.as_f64() == b.as_f64(),
+        (.List { items: x }, .List { items: y }) => {
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() { if !alike(x[i], y[i]) { return false } }
+            true
+        },
+        (.Object { keys, values }, .Object { keys: others, .. }) => {
+            if keys.len() != others.len() { return false }
+            for i in 0..keys.len() {
+                let .Some(other) = b.get_view(keys[i]) else { return false }
+                if !alike(values[i], other) { return false }
+            }
+            true
+        },
+        _ => std.json.encode(a) == std.json.encode(b),
+    }
+}
+
+/// Por qué no pasa un caso.
+priv fn wrong(text: str) -> Option<str> fails { std.json.Bad, std.Malformed } {
+    let bytes = std.bytes.of_str(text)
+    let case = std.json.Cursor.new(bytes.view_of())
+    let name = case.field("case")?.as_str()?
+    let line = match case.opt_str("line")? {
+        .Some(said) => said.clone(),
+        .None => std.text.from_utf8_slice(case.field("message")?.raw()?)?,
+    }
+    let expected = std.text.from_utf8_slice(case.field("gives")?.raw()?)?
+    let got = given_of(case, line) catch {
+        Unreadable { field, .. } => "{\"unreadable\":${std.json.encode(field)}}",
+        _ => ?,
+    }
+    if got != expected { return .Some("$name: dio $got, se esperaba $expected") }
+    if expected.starts_with("{\"unreadable\"") { return .None }
+    let same = case.opt_str("writes")? ?? line
+    let kind = kind_of(case)?
+    let back = again(kind, line) catch { Unreadable { field, .. } => "ilegible: $field" }
+    if case.get_field("same")?.is_some() {
+        // Vuelve lo mismo, escrito de otra forma.
+        if !alike(std.json.Value.parse(back)?, std.json.Value.parse(line)?) { return .Some("$name: volvió como $back") }
+        return .None
+    }
+    if back != same { return .Some("$name: volvió como $back") }
+    .None
+}
+
+test "los casos compartidos" {
+    let failed = ""
+    let ran: u64 = 0
+    provide { std.sys.SystemFs } {
+        for each in std.sys.Fs.list(CASES)? {
+            for line in std.sys.Fs.read_text("$CASES/${each.name}")?.lines() {
+                ran += 1
+                if wrong(line)? is .Some(why) { failed.push("\n${each.name}: $why") }
+            }
+        }
+    }
+    assert ran > 200
+    assert failed == ""
+}
+
+test "no se escribe algo que del otro lado no se lee" {
+    let big = write<ToAdapter>(.Welcome { v: .V1, adapter: Id { text: "a" }, factory: Id { text: "f" }, host_epoch: 9_007_199_254_740_992, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
+    assert big == "no: host_epoch"
+    let fits = write<ToAdapter>(.Welcome { v: .V1, adapter: Id { text: "a" }, factory: Id { text: "f" }, host_epoch: 9_007_199_254_740_991, ext: .None }) catch { Unreadable { field, .. } => "no: $field" }
+    assert fits == "{\"type\":\"welcome\",\"v\":1,\"adapter\":\"a\",\"factory\":\"f\",\"host_epoch\":9007199254740991}"
+}

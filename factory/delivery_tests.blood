@@ -1,0 +1,489 @@
+/// Un comando y su cancelación, en dos turnos seguidos de una sesión, contra todo lo que puede salir mal. Un host
+/// reemplaza a otro, que sigue mandando. El adaptador se corta en cualquier paso, y lo que ya le pidió al harness sigue
+/// vivo sin él. La red pierde, repite y desordena.
+///
+/// El host decide solo con lo que oyó. No hay relojes: que una entrega llegue vencida puede pasar siempre, o nunca, así
+/// que nadie miente ni repite aunque dos relojes no coincidan. Salir de un `unknown` sí supone algo: que alguna entrega
+/// llega a tiempo, y que el harness la acepta. Un corte del host no necesita un paso propio: todo lo que sabe está
+/// anotado, y puede no mandar nunca lo que anotó.
+///
+/// Decide el código de verdad: `may_send`, `react`, `accept_event` y `ends_turn`. No pasa por todo lo que miran: las
+/// contradicciones, las respuestas tardías y las épocas ajenas necesitan un adaptador que mienta, y las cubren los casos.
+namespace factory
+
+/// Qué promete el adaptador. `Neither` es solo para pruebas: puede hacer algo dos veces, y no se le exige que no.
+@derive(Copy, Eq, Show)
+priv enum Kind { Memory, Idempotent, Both, Neither }
+/// Un envío, crear una sesión, o algo inofensivo de repetir, que no se cancela.
+@derive(Copy, Eq, Show)
+priv enum Task { Submit, Create, Label }
+/// Una regla o una promesa rota, que la exploración tiene que encontrar.
+@derive(Copy, Eq)
+priv enum Bug {
+    None,
+    /// Una entrega vieja contesta `none`.
+    OldMeansNone,
+    /// Una entrega vieja se empieza igual.
+    OldStarts,
+    /// Contesta `none` y no lo anota.
+    ForgetNone,
+    /// Lo intenta otra vez, no puede, y contesta `none`.
+    RetryMeansNone,
+    /// Contesta `done` apenas lo pide.
+    EagerDone,
+    /// Dice que es idempotente, y no lo es.
+    FalseIdempotent,
+    /// Cancela sin dejar la marca que frena al envío.
+    NoMark,
+    /// Mirar un turno y enviarlo se cruzan: la mirada lee, el envío empieza, y la mirada anota que no está.
+    NoTurnLock,
+    /// El host le cree un `none` a quien no tiene memoria.
+    NoneIsFinal,
+    /// Al cancelar, el host deja de esperar un crear idempotente.
+    DropsCreate,
+    /// El host le cree un `absent` a quien no tiene memoria.
+    AbsentIsFinal,
+    /// El final de un turno libera la máquina aunque ya esté corriendo otro.
+    AnyTurnEnds,
+    /// El host repite el envío después de cancelar la orden.
+    SendCancelled,
+    /// Lo que ya se había pedido entra en una sesión archivada.
+    ArchiveLeaks,
+    /// Se da por hecho que con memoria alcanza para salir de un `unknown`.
+    MemoryIsEnough,
+    /// No sabe archivar, y se da por hecho que cancelar alcanza para liberar la máquina.
+    NoArchive,
+}
+
+@derive(Copy, Eq, Hash)
+priv enum Note { Nothing, Never, Started, Done, Refused }
+@derive(Copy, Eq, Hash)
+priv enum Hands { Idle, First, Retry }
+@derive(Copy, Eq, Hash)
+priv enum Belief { Open, Done, None }
+/// Lo que leyó del turno y todavía no anotó ni contestó.
+@derive(Copy, Eq, Hash)
+priv enum Look { Idle, Absent, Ended }
+
+@derive(Copy, Eq, Hash)
+priv struct World {
+    /// Va por el segundo turno. Del primero queda su final, que puede llegar en cualquier momento.
+    priv second_turn: bool,
+    // Los hosts. Lo que saben está anotado, y el 2 lee lo que anotó el 1.
+    priv second: bool,
+    priv noted: bool,
+    /// El 1 llegó a anotarlo: puede seguir mandándolo después de que lo reemplazaron.
+    priv first_knows: bool,
+    priv belief: Belief,
+    /// Consta que no pasó, y se mandó otro comando en su lugar.
+    priv moved: bool,
+    priv cancelling: bool,
+    priv archiving: bool,
+    /// Se dio por libre la máquina.
+    priv freed: bool,
+    // La red. Cada copia puede llegar nunca, una o muchas veces, y en cualquier orden.
+    priv copy1: bool,
+    priv copy2: bool,
+    priv said_done: bool,
+    priv said_none: bool,
+    priv said_ended: bool,
+    priv said_absent: bool,
+    priv said_archived: bool,
+    // El adaptador.
+    priv met: bool,
+    priv note: Note,
+    /// Anotó que ese envío ya no entra.
+    priv mark: bool,
+    priv hands: Hands,
+    priv look: Look,
+    // El harness. `flying`: pedidos que todavía pueden entrar, aunque el adaptador se haya cortado.
+    priv flying: u8,
+    /// Cuántas veces entró. Más de dos no dice nada nuevo.
+    priv works: u8,
+    priv running: bool,
+    priv archived: bool,
+    /// Empezó una entrega vieja.
+    priv untimely: bool,
+    /// Un host repitió lo que él mismo había cancelado.
+    priv resent: bool,
+}
+
+@derive(Copy, Eq, Show)
+priv enum Act {
+    Note, Send1, Send2, Takeover, Cancel, Archive, Another, NextTurn, HearFirstTurn,
+    HearDone, HearNone, HearEnded, HearAbsent, HearArchived,
+    Meet, Copy1, Copy2, Expired, Answer, Refuse, CutAdapter, Inspected, Cancelled, Looked, Archived,
+    Land, Vanish, End,
+}
+priv const ACTS: [Act; 28] = [
+    .Note, .Send1, .Send2, .Takeover, .Cancel, .Archive, .Another, .NextTurn, .HearFirstTurn,
+    .HearDone, .HearNone, .HearEnded, .HearAbsent, .HearArchived,
+    .Meet, .Copy1, .Copy2, .Expired, .Answer, .Refuse, .CutAdapter, .Inspected, .Cancelled, .Looked, .Archived,
+    .Land, .Vanish, .End,
+]
+
+@derive(Copy)
+priv struct Delivery {
+    priv kind: Kind,
+    priv task: Task,
+    /// Si guarda la época donde la ven todos los hosts.
+    priv shared_epoch: bool = true,
+    priv bug: Bug = Bug.None,
+}
+
+priv fn some_id(text: str) -> Id { Id { text: text.clone() } }
+priv fn some_ref() -> Ref { Ref { adapter: some_id("a"), value: some_id("s") } }
+
+priv fn Kind.remembers(k: Kind) -> bool { k == .Memory || k == .Both }
+priv fn Kind.idempotent(k: Kind) -> bool { k == .Idempotent || k == .Both }
+
+priv fn World.turn(w: World) -> u64 { if w.second_turn { 2 } else { 1 } }
+
+priv fn Task.command(t: Task) -> Command {
+    match t {
+        .Submit => .TurnSubmit {
+            attempt: some_id("o/worker/1"), turn: Turn { n: 1 }, session: some_ref(),
+            assignment: Assignment { template: some_id("t"), fields: [], text: "", sha256: Sha256 { text: "" } },
+        },
+        .Create => .SessionCreate {
+            attempt: some_id("o/worker/1"), machine: some_ref(), role: some_id("worker"),
+            model: Model { id: some_id("m"), reasoning: .None }, workspace: .None,
+        },
+        .Label => .IssueLabel { repo: some_id("r"), number: 1, add: [], remove: [] },
+    }
+}
+priv fn Delivery.create(m: Delivery) -> Create { if m.kind.idempotent() { .Idempotent } else { .Inert } }
+/// Si repetir el comando es la salida de un `unknown`.
+priv fn Delivery.repeats(m: Delivery) -> bool {
+    m.task.command().name().repeatable(m.create(), m.kind.idempotent()) || (m.bug == .MemoryIsEnough && m.kind.remembers())
+}
+/// Si al cancelar se deja de esperar: un envío, y un crear que no hace nada hasta su primer envío.
+priv fn Delivery.drops(m: Delivery) -> bool {
+    match m.task { .Submit => m.bug != .SendCancelled, .Create => m.create() == .Inert || m.bug == .DropsCreate, .Label => false }
+}
+/// Si hacerlo dos veces es hacer algo de más, y el adaptador promete que no pasa.
+priv fn Delivery.once(m: Delivery) -> bool { m.task == .Submit && m.kind != .Neither }
+
+priv fn Delivery.offers(m: Delivery) -> Vec<str> {
+    let words: Vec<str> = ["execution/1", "execution/1:archive", "execution/1:push", "scm/1", "scm/1:label"]
+    if m.kind.remembers() || m.bug == .AbsentIsFinal || m.bug == .NoneIsFinal { words.push("execution/1:remembers"); words.push("scm/1:remembers") }
+    words
+}
+priv fn envelope(m: Delivery, epoch: u64) -> ToAdapter {
+    .Command { v: .V1, factory: some_id("f"), command_id: some_id("c"), host_epoch: epoch, expires_at_ms: 10, command: m.task.command(), ext: .None }
+}
+
+/// Lo que hace el adaptador con una copia. `old`: su reloj la da por vencida.
+priv fn reaction(m: Delivery, w: World, epoch: u64, old: bool) -> Reaction {
+    let sha256 = fingerprint(m.task.command())
+    let me = Receiver {
+        adapter: "a",
+        offers: m.offers(),
+        // Sin una época a la vista de todos, cada proceso conoce solo la de su host.
+        epochs: [Epoch { factory: some_id("f"), epoch: if w.met && m.shared_epoch { 2 } else { 1 } }],
+        now_ms: if old && m.bug != .OldStarts { 10 } else { 0 },
+        create: m.create(),
+        submit_idempotent: m.kind.idempotent(),
+        records: match w.note {
+            .Nothing => .None,
+            .Never => .Some([]),
+            .Started => .Some([Record { factory: some_id("f"), command_id: some_id("c"), is: .Started, sha256 }]),
+            .Done | .Refused => .Some([Record { factory: some_id("f"), command_id: some_id("c"), is: .Finished, sha256 }]),
+        },
+        // Cada turno se ve como el primero de su sesión: la marca es siempre la del que está en curso.
+        shut: if w.mark { [Shut { session: some_ref(), turn: 1 }] } else { [] },
+    }
+    if m.bug == .OldMeansNone && old { return .None { why: .Policy } }
+    react(me, envelope(m, epoch)) ?? .Unknown {}
+}
+
+priv fn deliver(m: Delivery, w: World, epoch: u64, old: bool) -> Option<World> {
+    // De a uno por comando, y por turno: mientras lo hace, o mientras alguien mira ese turno, espera.
+    if w.hands != .Idle || (w.look != .Idle && m.bug != .NoTurnLock) { return .None }
+    let next = w
+    if epoch == 2 { next.met = true }
+    match reaction(m, next, epoch, old) {
+        .Start {} => {
+            next.hands = if w.note == .Never { .First } else { .Retry }
+            if m.kind.remembers() { next.note = .Started }
+            if w.flying < 2 { next.flying += 1 }
+            if old || (epoch == 1 && next.met) { next.untimely = true }
+            if m.bug == .EagerDone { next.said_done = true }
+        },
+        .Repeat {} => if w.note == .Done { next.said_done = true } else { next.said_none = true },
+        // Que no aparezca es `unknown`, y no cambia nada.
+        .Look {} => if w.works > 0 { next.note = .Done; next.said_done = true },
+        .None { .. } => {
+            next.said_none = true
+            if m.kind.remembers() { next.note = .Refused }
+        },
+        .Unknown {} | .Conflict {} => {},
+    }
+    .Some(next)
+}
+
+/// El adaptador lee cómo está el turno. Anotarlo y contestar es otro paso. `stop`: le pidieron cancelarlo.
+priv fn look_at(m: Delivery, w: World, stop: bool) -> Option<World> {
+    if w.look != .Idle || (w.hands != .Idle && m.bug != .NoTurnLock) { return .None }
+    let next = w
+    if stop {
+        // Primero la marca, para que no entre más; después, frenar.
+        if m.kind.remembers() && m.bug != .NoMark { next.mark = true }
+        next.running = false
+    }
+    // Corriendo, o empezado y sin verse, no cierra nada.
+    next.look = if w.works > 0 { if next.running { .Idle } else { .Ended } }
+        else if !m.kind.remembers() || w.note == .Never || w.note == .Refused { .Absent }
+        else { .Idle }
+    .Some(next)
+}
+
+priv fn sent(id: str, command: CommandName, sha256: str, result: Option<Outcome>, turn: Option<u64>, dropped: bool) -> Sent {
+    let about = Option.Some(About { session: some_ref(), turn })
+    Sent { command_id: some_id(id), adapter: some_id("a"), command, sha256: sha256.clone(), result, dropped, about, question: .None }
+}
+priv fn World.sent(w: World, m: Delivery) -> Sent {
+    sent("c", m.task.command().name(), fingerprint(m.task.command()), match w.belief { .Open => .None, .Done => .Some(.Done), .None => .Some(.None) }, .None, w.cancelling && m.drops())
+}
+priv fn known(m: Delivery, w: World) -> Known {
+    Known {
+        factory: some_id("f"), offers: m.offers(), allowed: [.Execution, .Scm], epoch: if w.second { 2 } else { 1 }, heard: [],
+        // La sesión se conoce cuando se le manda algo, o cuando se oyó que se creó.
+        sessions: if m.task == .Submit { [Session { session: some_ref(), attempt: some_id("o/worker/1"), turn: if m.bug == .AnyTurnEnds { 1 } else { w.turn() } }] }
+            else if w.belief == .Done { [Session { session: some_ref(), attempt: some_id("o/worker/1"), turn: 0 }] }
+            else { [] },
+        sent: [
+            w.sent(m), sent("a", .SessionArchive, "", .None, .None, false),
+            sent("i", .TurnInspect, "", .None, .Some(if m.bug == .AnyTurnEnds { 1 } else { w.turn() }), false),
+            sent("j", .TurnInspect, "", .None, .Some(1), false),
+        ],
+    }
+}
+/// Lo entrega con la época que conoce en ese momento.
+priv fn seal(w: World, event: Event) -> Sealed {
+    .Event {
+        v: .V1, adapter: some_id("a"), seen_at_ms: 0,
+        told: .Event { v: .V1, factory: some_id("f"), event_id: some_id("e"), host_epoch: if w.met { 2 } else { 1 }, at_ms: 0, event: event.clone(), ext: .None },
+    }
+}
+
+/// Lo que el host da por cierto después de oír `done`, o `none`.
+priv fn hear(m: Delivery, w: World, done: bool) -> Belief {
+    let c = some_id("c")
+    let event: Event = match (m.task, done) {
+        (.Submit, true) => .TurnSubmitted { command_id: move c, result: .Done { value: Nothing {} } },
+        (.Submit, false) => .TurnSubmitted { command_id: move c, result: .None { why: .Capacity, detail: "" } },
+        (.Create, true) => .SessionCreated { command_id: move c, result: .Done { value: Created { session: some_ref(), workspace: .None } } },
+        (.Create, false) => .SessionCreated { command_id: move c, result: .None { why: .Capacity, detail: "" } },
+        (.Label, true) => .ScmDone { command_id: move c, result: .Done { value: Written { url: .None } } },
+        (.Label, false) => .ScmDone { command_id: move c, result: .None { why: .Capacity, detail: "" } },
+    }
+    match accept_event(known(m, w), seal(w, event)) {
+        .Ok => if done { .Done } else { .None },
+        // Vale el `done`, en cualquier orden.
+        .Contradicts => .Done,
+        _ => w.belief,
+    }
+}
+priv fn frees(m: Delivery, w: World, state: TurnState) -> bool {
+    ends_turn(known(m, w), seal(w, .TurnStateSeen { command_id: some_id("i"), result: .Done { value: state.clone() } })).is_some()
+}
+
+priv fn start(m: Delivery) -> World {
+    World {
+        second_turn: false, resent: false,
+        second: false, noted: false, first_knows: false, belief: .Open, moved: false, cancelling: false, archiving: false, freed: false,
+        copy1: false, copy2: false, said_done: false, said_none: false, said_ended: false, said_absent: false, said_archived: false,
+        met: false, note: if m.kind.remembers() { .Never } else { .Nothing }, mark: false, hands: .Idle, look: .Idle,
+        flying: 0, works: 0, running: false, archived: false, untimely: false,
+    }
+}
+
+priv fn go(m: Delivery, w: World, a: Act) -> Option<World> {
+    let next = w
+    // Anota primero, y manda solo lo anotado que sigue abierto.
+    let sends = w.noted && may_send(Noted { adapter: some_id("a"), offers: m.offers(), sent: [w.sent(m)] }, envelope(m, 1)) == .Ok
+    match a {
+        .Note => { next.noted = true; if !w.second && !w.noted { next.first_knows = true } },
+        // Reemplazado, el 1 sigue: no se entera de nada de lo que pasa después.
+        .Send1 => {
+            // Lo que no se puede repetir, lo manda una sola vez, y solo quien lo anotó.
+            if !w.first_knows || (!w.second && (!sends || (w.copy1 && !m.repeats()))) { return .None }
+            next.copy1 = true
+            if !w.second && w.cancelling && m.task == .Submit { next.resent = true }
+        },
+        .Send2 => {
+            if !w.second || !sends || (!m.repeats() && (w.first_knows || w.copy2)) { return .None }
+            next.copy2 = true
+            if w.cancelling && m.task == .Submit { next.resent = true }
+        },
+        .Takeover => next.second = true,
+        .Cancel => {
+            if !w.noted || m.task == .Label { return .None }
+            next.cancelling = true
+            // Sin sesión aceptada, y si crear no hace nada, la reserva se suelta en el momento.
+            if m.task == .Create && (w.belief == .None || (m.drops() && w.belief == .Open)) { next.freed = true }
+        },
+        .Archive => { if !w.cancelling || m.bug == .NoArchive || (m.task == .Create && w.belief != .Done) { return .None }; next.archiving = true },
+        .Another => { if w.belief != .None { return .None }; next.moved = true },
+        // Oyó que el turno terminó, y manda otro en la misma sesión. Lo que quedó del primero ya no hace nada: el que
+        // tiene memoria lo da por terminado, y el harness de un idempotente lo reconoce.
+        .NextTurn => {
+            if w.second_turn || !w.freed || w.cancelling || w.belief != .Done || m.kind == .Neither { return .None }
+            next = World { second_turn: true, second: w.second, met: w.met, ..start(m) }
+        },
+        .HearFirstTurn => {
+            let over: TurnState = .Cancelled { by: .Other, foreign_inputs: .None }
+            let told = Event.TurnChanged { attempt: some_id("o/worker/1"), turn: Turn { n: 1 }, session: some_ref(), state: over.clone() }
+            let seen = Event.TurnStateSeen { command_id: some_id("j"), result: .Done { value: over.clone() } }
+            if !w.second_turn { return .None }
+            if ends_turn(known(m, w), seal(w, told)).is_none() && ends_turn(known(m, w), seal(w, seen)).is_none() { return .None }
+            next.freed = true
+        },
+        .HearDone => { if !w.said_done { return .None }; next.belief = hear(m, w, true) },
+        .HearNone => {
+            if !w.said_none { return .None }
+            next.belief = hear(m, w, false)
+            if next.belief == .None && w.cancelling && m.task == .Create { next.freed = true }
+        },
+        .HearEnded => { if !w.said_ended || !frees(m, w, .Cancelled { by: .Factory, foreign_inputs: .None }) { return .None }; next.freed = true },
+        .HearAbsent => { if !w.said_absent || !frees(m, w, .Absent {}) { return .None }; next.freed = true },
+        .HearArchived => {
+            let event = Event.SessionArchived { command_id: some_id("a"), result: .Done { value: Nothing {} } }
+            if !w.said_archived || ends_turn(known(m, w), seal(w, event)).is_none() { return .None }
+            next.freed = true
+        },
+        .Meet => { if !w.second { return .None }; next.met = true },
+        .Copy1 => { if !w.copy1 { return .None }; return deliver(m, w, 1, false) },
+        .Copy2 => { if !w.copy2 { return .None }; return deliver(m, w, 2, false) },
+        .Expired => { if !w.copy1 && !w.copy2 { return .None }; return deliver(m, w, if w.copy2 { 2 } else { 1 }, true) },
+        .Answer => {
+            if w.hands == .Idle || w.works == 0 { return .None }
+            next.hands = .Idle
+            next.said_done = true
+            if m.kind.remembers() { next.note = .Done }
+        },
+        // El harness le dice que no: no hay lugar, no hay permiso.
+        .Refuse => {
+            if w.hands == .Idle || w.flying == 0 { return .None }
+            next.hands = .Idle
+            next.flying -= 1
+            if m.kind.remembers() && (w.hands == .First || m.bug == .RetryMeansNone) {
+                next.note = if m.bug == .ForgetNone { .Never } else { .Refused }
+                next.said_none = true
+            }
+            // Uno sin memoria puede decirlo igual: es el host el que no le cree.
+            if !m.kind.remembers() && m.bug != .AbsentIsFinal { next.said_none = true }
+        },
+        .CutAdapter => { next.hands = .Idle; next.look = .Idle },
+        .Inspected => { if !w.noted || m.task != .Submit { return .None }; return look_at(m, w, false) },
+        .Cancelled => { if !w.cancelling || m.task != .Submit { return .None }; return look_at(m, w, true) },
+        .Looked => {
+            if w.look == .Idle { return .None }
+            next.look = .Idle
+            if w.look == .Ended { next.said_ended = true } else {
+                // Con memoria, decir que no está es prometer que no va a entrar.
+                if m.kind.remembers() && m.bug != .NoMark { next.mark = true }
+                next.said_absent = true
+            }
+        },
+        .Archived => { if !w.archiving { return .None }; next.archived = true; next.running = false; next.said_archived = true },
+        .Land => {
+            if w.flying == 0 { return .None }
+            next.flying -= 1
+            // El harness de un idempotente reconoce el `command_id`.
+            let again = w.works > 0 && m.kind.idempotent() && m.bug != .FalseIdempotent
+            if !again && (!w.archived || m.bug == .ArchiveLeaks) {
+                // Una sesión inerte no hace nada; una idempotente puede estar trabajando.
+                next.running = m.task != .Create || m.create() == .Idempotent
+                if w.works < 2 { next.works += 1 }
+            }
+        },
+        .Vanish => { if w.flying == 0 { return .None }; next.flying -= 1 },
+        .End => next.running = false,
+    }
+    if next == w { .None } else { .Some(next) }
+}
+
+priv fn then(m: Delivery, w: World, a: Act) -> World { go(m, w, a) ?? w }
+
+/// Si desde acá el host puede dejar de no saber. Supone que una entrega llega a tiempo y que el harness la acepta.
+priv fn has_way_out(m: Delivery, w: World) -> bool {
+    if !w.noted || w.freed { return true }
+    let x = then(m, then(m, w, .Meet), .CutAdapter)
+    if !w.cancelling || (m.task == .Create && !m.drops()) {
+        // Lo que no se puede repetir queda para una persona: en serio, un adaptador así no entra.
+        if !m.repeats() { return true }
+        // Repetir el mismo comando y oír la respuesta.
+        if w.belief == .Open {
+            x = if x.second { then(m, then(m, x, .Send2), .Copy2) } else { then(m, then(m, x, .Send1), .Copy1) }
+            x = then(m, then(m, x, .Land), .Answer)
+            x = then(m, then(m, x, .HearDone), .HearNone)
+            if x.belief == .Open { return false }
+        }
+        if !w.cancelling { return true }
+    }
+    // Pedir que se archive, y oír que se archivó.
+    then(m, then(m, then(m, x, .Archive), .Archived), .HearArchived).freed
+}
+
+priv fn violation(what: str) -> verify.FailureId { verify.FailureId.invariant("entrega", .Custom(what.clone())) }
+
+impl verify.Model<World, Act> for Delivery {
+    fn init(m: Self, mut out: Vec<World>) {
+        out.push(start(m))
+    }
+    fn actions(m: Self, w: World, mut out: Vec<Act>) { for i in 0..28 { if go(m, w, ACTS[i]) is .Some(_) { out.push(ACTS[i]) } } }
+    fn step(m: Self, w: World, a: Act) -> Option<World> { go(m, w, a) }
+    fn check(m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.belief == .None && w.works > 0 { broken.push(violation("none-y-paso")) }
+        if (w.moved && w.works > 0) || (w.works > 1 && m.once()) { broken.push(violation("dos-trabajos")) }
+        if w.belief == .Done && w.works == 0 { broken.push(violation("hecho-sin-hacer")) }
+        // `Neither` puede hacer algo dos veces, también después de su final: por eso no entra en serio.
+        if w.freed && w.running && m.kind != .Neither { broken.push(violation("libre-y-corre")) }
+        if w.resent { broken.push(violation("repite-lo-cancelado")) }
+        if w.untimely { broken.push(violation("entrega-vieja")) }
+        if !has_way_out(m, w) { broken.push(violation("sin-salida")) }
+    }
+}
+
+priv fn catches(m: Delivery, name: str, what: str) needs { std.test.Asserts } {
+    let found = verify.spec<Delivery, World, Act>(m).try_explore(.{ name: "entrega" }).verdict
+    verify.breaks(name, found, op: .Some("entrega"), kind: .Some(.Custom(what.clone()))).assert_caught()
+}
+
+@tag("formal")
+test "nadie miente ni repite, y siempre hay salida" {
+    let kinds: [Kind; 4] = [.Memory, .Idempotent, .Both, .Neither]
+    let tasks: [Task; 3] = [.Submit, .Create, .Label]
+    let counts = ""
+    for t in 0..3 {
+        for k in 0..4 {
+            let space = verify.spec<Delivery, World, Act>(Delivery { kind: kinds[k], task: tasks[t] }).explore(.{ name: "entrega" })
+            counts.push("${space.states_len()} ")
+        }
+    }
+    // Si cambia, cambió lo que se explora: hay que mirar por qué antes de poner el número nuevo.
+    assert counts == "2950 25046 9604 16771 627 1433 605 1577 430 574 268 1054 "
+}
+
+@tag("formal")
+test "la exploración encuentra cada regla y cada promesa rota" {
+    catches(Delivery { kind: .Both, task: .Submit, bug: .OldMeansNone }, "vieja_es_none", "none-y-paso")
+    catches(Delivery { kind: .Memory, task: .Submit, bug: .ForgetNone }, "none_sin_anotar", "none-y-paso")
+    catches(Delivery { kind: .Both, task: .Submit, bug: .RetryMeansNone }, "reintento_es_none", "none-y-paso")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .FalseIdempotent }, "idempotente_de_palabra", "dos-trabajos")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .EagerDone }, "hecho_antes_de_tiempo", "hecho-sin-hacer")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .AbsentIsFinal }, "ausente_sin_memoria", "libre-y-corre")
+    catches(Delivery { kind: .Memory, task: .Submit, bug: .NoMark }, "cancelar_sin_marca", "libre-y-corre")
+    catches(Delivery { kind: .Memory, task: .Submit, bug: .NoTurnLock }, "mirar_y_enviar_se_cruzan", "libre-y-corre")
+    catches(Delivery { kind: .Idempotent, task: .Create, bug: .DropsCreate }, "deja_un_crear_idempotente", "libre-y-corre")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .NoneIsFinal }, "none_sin_memoria", "none-y-paso")
+    catches(Delivery { kind: .Both, task: .Submit, bug: .AnyTurnEnds }, "termina_el_anterior", "libre-y-corre")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .SendCancelled }, "repite_tras_cancelar", "repite-lo-cancelado")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .ArchiveLeaks }, "archivar_no_frena", "libre-y-corre")
+    catches(Delivery { kind: .Memory, task: .Label, bug: .OldStarts }, "vencida_empieza", "entrega-vieja")
+    catches(Delivery { kind: .Both, task: .Submit, shared_epoch: false }, "epoca_propia", "entrega-vieja")
+    catches(Delivery { kind: .Memory, task: .Submit, bug: .MemoryIsEnough }, "con_memoria_alcanza", "sin-salida")
+    catches(Delivery { kind: .Idempotent, task: .Submit, bug: .NoArchive }, "no_sabe_archivar", "sin-salida")
+}
