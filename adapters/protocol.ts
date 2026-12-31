@@ -42,7 +42,7 @@ const port = <C extends readonly string[], F>(facts: (value: unknown, field: str
 	optional(object({ major: whole, minor: whole, capabilities: list(word(...capabilities)), facts }));
 const noFacts = object({});
 
-/** Los comandos que cambian algo. Los demás solo miran. */
+/** Los comandos que cambian algo. Los demás miran, y se hacen de nuevo cada vez. */
 export const EFFECTS = [
 	"session.create",
 	"turn.submit",
@@ -72,6 +72,8 @@ export const ExecutionFacts = object({
 	create: word("idempotent", "inert", "starts_work"),
 	/** Un envío repetido con la misma factory y el mismo `command_id` entra una sola vez. */
 	submit_idempotent: flag,
+	/** Sus agentes corren con otro usuario que el host: no pueden escribir su carpeta de estado. */
+	separate_user: flag,
 	...promises,
 });
 export type ExecutionFacts = Infer<typeof ExecutionFacts>;
@@ -102,7 +104,14 @@ export const Hello = oneOf("type", {
 			checks: port(nullable(Facts), "read_own"),
 			human: port(nullable(Facts), "options", "grant"),
 			usage: port(noFacts, "limits", "cost"),
-			triggers: port(noFacts, "schedule", "label", "webhook"),
+			triggers: port(
+				noFacts,
+				"schedule",
+				"label",
+				"webhook",
+				/** Guarda cada disparo y lo repite hasta que le acusan recibo. Sin esto, uno se puede perder. */
+				"keep",
+			),
 		}),
 		ext: optional(extra),
 	},
@@ -355,7 +364,7 @@ const checksEvents = {
 const questionKind = word("decision", "blocked", "grant");
 const humanCommands = {
 	"human.ask": {
-		/** Preguntar otra vez con el mismo no muestra otra pregunta. */
+		/** Preguntar otra vez con el mismo no muestra otra pregunta, y trae la respuesta si ya la hay. */
 		question_id: id,
 		order: id,
 		issue: nullable(object(issue)),
@@ -369,10 +378,20 @@ const humanCommands = {
 	"human.withdraw": { question_id: id },
 };
 const humanEvents = {
-	/** Si la pregunta, el aviso o el retiro llegaron. */
+	/** Si la pregunta, el aviso o el retiro llegaron. Que haya llegado no cierra una pregunta. */
 	"human.done": { command_id: id, result: effect(nothing) },
-	/** `command_id`: el de la pregunta. `by`: quién contestó, comprobado por el adaptador. */
-	"human.answered": { command_id: id, question_id: id, option: nullable(id), text, by: Actor },
+	/**
+	 * `command_id`: el de la pregunta. Se guarda hasta que le acusan recibo o la pregunta se cierra, y si se repite
+	 * `human.ask` se vuelve a decir. `by`: quién contestó, comprobado por el adaptador. De un agente dice su sesión: si es
+	 * un intento de la factory lo decide el host.
+	 */
+	"human.answered": {
+		command_id: id,
+		question_id: id,
+		option: nullable(id),
+		text,
+		by: oneOf("kind", { person: { id }, agent: { session: Ref } }),
+	},
 };
 
 // ─── usage y triggers: solo cuentan ──────────────────────────────────────────────────────────────────────────────
@@ -450,10 +469,13 @@ const eventEnvelope = {
 	v: one,
 	/** A cuál le habla. */
 	factory,
-	/** Repetido con el mismo no cuenta dos veces. */
+	/** Repetido con el mismo, aunque cambie la época, no cuenta dos veces. */
 	event_id: id,
-	/** La que le dio el host. Cuál es la vigente lo sabe el host, no este campo. */
+	/**
+	 * La que le dio el host, al entregarlo: no la de cuando pasó. Cuál es la vigente lo sabe el host, no este campo.
+	 */
 	host_epoch: whole,
+	/** Cuándo pasó. */
 	at_ms: whole,
 	event: Event,
 	ext: optional(extra),
@@ -465,6 +487,8 @@ export const ToAdapter = oneOf("type", {
 	welcome: { v: one, adapter: id, factory, host_epoch: whole, ext: optional(extra) },
 	refused: { v: one, missing: list(id), ext: optional(extra) },
 	command: commandEnvelope,
+	/** Acuse de recibo: ese evento quedó anotado, y no hace falta repetirlo. */
+	received: { v: one, factory, host_epoch: whole, event_id: id, ext: optional(extra) },
 });
 export type ToAdapter = Infer<typeof ToAdapter>;
 export type CommandEnvelope = Extract<ToAdapter, { type: "command" }>;

@@ -25,6 +25,8 @@ priv fn given_of(case: std.json.Cursor, line: str) -> str fails { std.json.Bad, 
         "command" => std.json.encode(react(case.field("given")?.decode<Receiver>()?, read<ToAdapter>(line)?)),
         "send" => std.json.encode(may_send(case.field("given")?.decode<Noted>()?, read<ToAdapter>(line)?)),
         "ends" => std.json.encode(ends_turn(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
+        "ack" => std.json.encode(acknowledges(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
+        "forget" => std.json.encode(may_forget(case.field("given")?.decode<Vec<Epoch>>()?, read<ToAdapter>(line)?)),
         "event" => std.json.encode(accept_event(case.field("given")?.decode<Known>()?, read<Sealed>(line)?)),
         "request" => std.json.encode(accept_request(read<Sealed>(line)?)),
         other => "no hay una prueba $other",
@@ -35,7 +37,7 @@ priv fn kind_of(case: std.json.Cursor) -> str fails { std.json.Bad } {
     match case.field("check")?.as_str()? {
         "read" => case.field("as")?.as_str()?,
         "greet" => "hello",
-        "command" | "send" => "to_adapter",
+        "command" | "send" | "forget" => "to_adapter",
         _ => "sealed",
     }
 }

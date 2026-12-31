@@ -159,7 +159,7 @@ priv fn scan(v: std.json.Value, field: str, ext: bool) fails { Unreadable } {
             let fits = if ext {
                 survives(value.text, v)
             } else {
-                (v.as_u64() ?? (MAX_NUMBER + 1)) <= MAX_NUMBER && !value.text.contains(".")
+                (v.as_u64() ?? (MAX_NUMBER + 1)) <= MAX_NUMBER
             }
             if !fits { fail not_read(field, "un entero desde 0") }
         },

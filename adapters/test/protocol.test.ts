@@ -15,12 +15,12 @@ import {
 	Sealed,
 	ToAdapter,
 } from "../protocol.ts";
-import { acceptEvent, acceptRequest, endsTurn, greet, MAY, maySend, react } from "../rules.ts";
+import { acceptEvent, acceptRequest, acknowledges, endsTurn, greet, MAY, mayForget, maySend, react } from "../rules.ts";
 import { read, type Shape, Unreadable, write } from "../wire.ts";
 
 type Case = {
 	case: string;
-	check: "read" | "greet" | "send" | "command" | "event" | "ends" | "request";
+	check: "read" | "greet" | "send" | "command" | "event" | "ends" | "ack" | "forget" | "request";
 	/** Qué se lee, en `read`. */
 	as?: keyof typeof SHAPES;
 	/** Lo que ya se sabe de quien manda. */
@@ -35,7 +35,7 @@ type Case = {
 	gives: unknown;
 };
 const SHAPES = { hello: Hello, to_adapter: ToAdapter, event: EventEnvelope, request: RequestEnvelope, sealed: Sealed };
-const KINDS = { greet: "hello", send: "to_adapter", command: "to_adapter", event: "sealed", ends: "sealed", request: "sealed" } as const;
+const KINDS = { greet: "hello", send: "to_adapter", command: "to_adapter", event: "sealed", ends: "sealed", ack: "sealed", forget: "to_adapter", request: "sealed" } as const;
 
 const root = new URL("../../protocol/casos/", import.meta.url);
 const files = readdirSync(root).map((file) => ({
@@ -54,6 +54,10 @@ function outcome({ check, given }: Case, message: unknown): unknown {
 			return maySend(given, message as ToAdapter);
 		case "command":
 			return react(given, message as ToAdapter);
+		case "ack":
+			return acknowledges(given, message as Sealed);
+		case "forget":
+			return mayForget({ epochs: given }, message as ToAdapter);
 		case "ends":
 			return endsTurn(given, message as Sealed);
 		case "event":
@@ -120,6 +124,15 @@ describe("los casos alcanzan", () => {
 			if (check !== "command" || (gives as { do: string } | null)?.do !== "none") continue;
 			if ((EFFECTS as readonly string[]).includes(message.command.type)) assert.equal(given.records?.length, 0, name);
 		}
+	});
+	it("de cada evento que no contesta un comando, el README dice cómo se recupera si se pierde", () => {
+		const readme = readFileSync(new URL("../../protocol/README.md", import.meta.url), "utf8");
+		const rows = readme.slice(readme.indexOf("| Si se pierde |")).split("\n\n")[0]!;
+		// La respuesta de una persona nombra su comando, pero llega mucho después de que se contestó.
+		const alone = Object.values(EVENTS).flatMap((port) =>
+			Object.entries(port).flatMap(([type, fields]) => ("command_id" in fields ? [] : [type])),
+		);
+		for (const type of [...alone, "human.answered"]) assert.ok(rows.includes(`\n| \`${type}\` |`), `falta ${type}`);
 	});
 	it("cada motivo de un none tiene uno que se acepta", () => {
 		const told = cases.filter(({ check, gives }) => check === "event" && gives === "ok").map(({ message }) => message.told.event);

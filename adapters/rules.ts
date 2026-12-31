@@ -40,6 +40,7 @@ export function offers(hello: Hello): string[] {
 		if (facts !== null && "remembers" in facts) {
 			if (facts.remembers) told.push("remembers");
 			if (facts.shared_epoch) told.push("shared_epoch");
+			if ("create" in facts && facts.separate_user) told.push("separate_user");
 			if ("create" in facts && repeatable("session.create", facts) && repeatable("turn.submit", facts)) told.push("repeats");
 		}
 		return [`${name}/${major}`, ...[...told, ...port.capabilities].map((each) => `${name}/${major}:${each}`)];
@@ -71,8 +72,13 @@ export function greet(hello: Hello, { adapter, factory, host_epoch, needs, allow
 	const facts = ports.map((word) => `${word}:facts`);
 	// Sin la época donde la vean todos, un host viejo sigue mandando.
 	const guards = real ? ports.filter((word) => CHANGES.includes(word)).map((word) => `${word}:shared_epoch`) : [];
-	// De un `unknown` se sale repitiendo, y una cancelación en duda se cierra archivando. Si no, queda para una persona.
-	if (real && has.includes("execution/1")) guards.push("execution/1:repeats", "execution/1:archive");
+	if (has.includes("execution/1")) {
+		// La máquina de una sesión la nombra quien la abre.
+		guards.push("machines/1");
+		// De un `unknown` se sale repitiendo, y una cancelación en duda se cierra archivando. Si no, queda para una persona.
+		// Y un agente con el usuario del host puede escribirle lo que quiera.
+		if (real) guards.push("execution/1:repeats", "execution/1:archive", "execution/1:separate_user");
+	}
 	const missing = [...new Set([...needs, ...facts, ...guards])].filter((need) => !has.includes(need));
 	return missing.length === 0 ? { type: "welcome", v: 1, adapter, factory, host_epoch } : { type: "refused", v: 1, missing };
 }
@@ -149,7 +155,7 @@ export type Receiver = {
 export type Reaction =
 	/** Hacerlo, y contestar con lo que dé. `none` solo si es la primera vez, y con memoria; si no, `unknown`. */
 	| { do: "start" }
-	/** Contestar otra vez el resultado anotado. */
+	/** Contestar otra vez el resultado anotado; de una pregunta, también la respuesta, si ya la hay. */
 	| { do: "repeat" }
 	/** Buscar cómo salió, sin volver a hacerlo. Si no aparece, `unknown`. */
 	| { do: "look" }
@@ -160,17 +166,19 @@ export type Reaction =
 	/** Ya se le mandó otra cosa con ese `command_id`. Es un error de quien manda: contestar `unknown` y avisar. */
 	| { do: "conflict" };
 
+const epochOf = (self: Pick<Receiver, "epochs">, factory: string) =>
+	self.epochs.find((each) => each.factory === factory)?.epoch ?? 0;
+
 /**
  * Qué hace un adaptador con un comando. Mira y anota en un solo paso, justo antes de empezar, y de a uno por
- * comando. Los mensajes pueden llegar repetidos y en cualquier orden. `null`: no era un comando.
+ * comando. Enviar, mirar y cancelar un mismo turno también van de a uno: mirarlo puede cerrarlo. Los mensajes pueden llegar repetidos y en cualquier orden. `null`: no era un comando.
  */
 export function react(self: Receiver, envelope: ToAdapter): Reaction | null {
 	if (envelope.type !== "command") return null;
 	const { factory, command_id, host_epoch, expires_at_ms, command } = envelope;
 	const why = never(self, command);
-	const epoch = self.epochs.find((each) => each.factory === factory)?.epoch ?? 0;
 	// Una entrega vieja no se empieza. No dice nada de lo que pasó con las otras.
-	const old = host_epoch < epoch || self.now_ms >= expires_at_ms;
+	const old = host_epoch < epochOf(self, factory) || self.now_ms >= expires_at_ms;
 	const shut =
 		command.type === "turn.submit" &&
 		self.shut.some(({ session, turn }) => turn === command.turn && same(session, command.session));
@@ -196,7 +204,10 @@ export type Sent = {
 	sha256: string;
 	/** Lo que ya contestó. Un `unknown` no se anota: no cierra nada. */
 	result: "done" | "none" | null;
-	/** Ya no se espera: se retiró, o se canceló la orden. */
+	/**
+	 * Ya no se espera: se retiró, o se canceló la orden. Un crear idempotente no se deja al cancelar: se repite hasta
+	 * conocer la sesión, y se archiva.
+	 */
 	dropped: boolean;
 	/** De qué turno, si mira o cancela uno; de qué sesión, si la archiva. */
 	about: { session: Ref; turn: number | null } | null;
@@ -215,7 +226,9 @@ export function maySend(
 	// Si se corta entre mandar y anotar, el que sigue no sabe que salió: puede usar otro id, y se hace dos veces.
 	if (noted === undefined) return "unnoted";
 	if (noted.adapter !== self.adapter || noted.sha256 !== fingerprint(command)) return "conflict";
-	if (noted.dropped || noted.result !== null) return "closed";
+	// Una pregunta sigue abierta hasta que la contesten: que haya llegado no alcanza.
+	const open = noted.question !== null && noted.result === "done" && !noted.question.answered;
+	if (noted.dropped || (noted.result !== null && !open)) return "closed";
 	return never(self, command) ?? "ok";
 }
 type QuestionKind = Extract<Command, { type: "human.ask" }>["kind"];
@@ -285,6 +298,7 @@ export type Verdict =
 /** Todo lo que un evento dice que es de su adaptador. */
 function refsOf(event: Event): Ref[] {
 	if (event.type === "turn.changed") return [event.session];
+	if (event.type === "human.answered") return event.by.kind === "agent" ? [event.by.session] : [];
 	if (event.type === "session.created" && event.result.effect === "done") return [event.result.value.session];
 	if (event.type === "machines.observed" && event.result.effect === "done")
 		return event.result.value.machines.flatMap(({ ref, occupancy }) => [
@@ -327,7 +341,7 @@ function claimsOfTurn(state: TurnState): string[] {
 	return claims;
 }
 
-/** Una sesión que se aceptó, de qué intento es y cuál es su turno en curso: el último que se anotó para mandar, o 0. */
+/** Una sesión que se aceptó, también si ya terminó, de qué intento es y cuál es su turno en curso: el último que se anotó para mandar, o 0. */
 export type Session = { session: Ref; attempt: string; turn: number };
 
 /** Lo que el host sabe de un adaptador por su cuenta. Nada de esto sale de un mensaje suyo, salvo `offers`. */
@@ -339,6 +353,8 @@ export type Known = {
 	allowed: readonly PortName[];
 	/** La vigente. */
 	epoch: number;
+	/** Los `event_id` que ya le aceptó. */
+	heard: readonly string[];
 	sent: readonly Sent[];
 	sessions: readonly Session[];
 };
@@ -354,6 +370,7 @@ export function acceptEvent(known: Known, sealed: Sealed): Verdict {
 	if (told.factory !== known.factory) return "other_factory";
 	if (told.host_epoch < known.epoch) return "stale_epoch";
 	if (told.host_epoch > known.epoch) return "future_epoch";
+	if (known.heard.includes(told.event_id)) return "late";
 	if (refsOf(event).some((ref) => ref.adapter !== adapter)) return "foreign_ref";
 	if (!claimsOf(event).every((claim) => has.includes(claim))) return "undeclared";
 	const sessionOf = (ref: Ref) => known.sessions.find(({ session }) => same(session, ref));
@@ -371,7 +388,10 @@ export function acceptEvent(known: Known, sealed: Sealed): Verdict {
 		if (question === null || question.question_id !== event.question_id) return "unasked";
 		if (sent.dropped || question.answered) return "late";
 		if (onlyPerson(question.kind) && !has.includes("human/1:grant")) return "undeclared";
-		if (!MAY[`answer.${question.kind}`].includes(event.by.kind)) return "not_allowed";
+		// De un agente que no corre en este adaptador, no se sabe si es un intento propio.
+		if (event.by.kind === "agent" && !has.includes("execution/1")) return "not_allowed";
+		const who = event.by.kind === "person" ? "person" : sessionOf(event.by.session) === undefined ? "agent" : "attempt";
+		if (!MAY[`answer.${question.kind}`].includes(who)) return "not_allowed";
 		if (event.option !== null && !question.options.includes(event.option)) return "not_an_option";
 		// Dijo que la pregunta no llegó, y la contestaron.
 		return sent.result === "none" ? "contradicts" : "ok";
@@ -434,3 +454,16 @@ export function endsTurn(known: Known, sealed: Sealed): { attempt: string; clean
 	if (!archived && !(ended && about.turn === own.turn)) return null;
 	return { attempt: own.attempt, clean: known.offers.includes("execution/1:cage") };
 }
+
+/**
+ * Si el host acusa recibo de ese evento, una vez que lo anotó. Solo de los que no se pueden volver a mirar, y también si
+ * no lo aceptó: repetirlo no cambiaría nada. Si la época no es la suya, no: el adaptador lo tiene que entregar de nuevo.
+ */
+export function acknowledges(known: Known, sealed: Sealed): boolean {
+	if (sealed.type !== "sealed.event" || !["human.answered", "trigger.fired"].includes(sealed.told.event.type)) return false;
+	return !["wrong_port", "other_factory", "stale_epoch", "future_epoch"].includes(acceptEvent(known, sealed));
+}
+
+/** Si un adaptador puede olvidar el evento que ese mensaje nombra. El acuse de un host viejo no vale. */
+export const mayForget = (self: Pick<Receiver, "epochs">, message: ToAdapter): boolean =>
+	message.type === "received" && message.host_epoch >= epochOf(self, message.factory);

@@ -42,9 +42,9 @@ El adaptador empieza con `hello`: qué puertos tiene, en qué versión, con qué
 - **`shared_epoch`**: guarda la mayor época que vio de cada factory donde la ven todos los hosts que lo usan. Sin eso nada frena a un host viejo.
 - **`create`** y **`submit_idempotent`**, en `execution`: qué pasa si se repite un crear o un enviar.
 
-En serio, todo puerto que cambia algo tiene que tener `shared_epoch`, y en `execution` se tiene que poder repetir todo (`execution/1:repeats`): crear no puede ser `starts_work`, y enviar tiene que ser idempotente. También tiene que saber archivar: es lo que cierra una cancelación en duda. Un adaptador que no llega sirve para pruebas.
+En serio, todo puerto que cambia algo tiene que tener `shared_epoch`, y en `execution` se tiene que poder repetir todo (`execution/1:repeats`): crear no puede ser `starts_work`, y enviar tiene que ser idempotente. También tiene que saber archivar, que es lo que cierra una cancelación en duda, y correr sus agentes con otro usuario que el host (`separate_user`): con el mismo, podrían escribir su carpeta de estado. Un adaptador que no llega sirve para pruebas.
 
-La respuesta es `welcome`, o `refused` con la lista de lo que falta: `["execution/1:archive", "human/1"]`. Cuentan solo los puertos que declaró **y** que la configuración le permite. `welcome` le dice qué nombre le da la configuración, y ese es el que va en sus `Ref`. El que trae `hello` es solo para mostrar.
+La respuesta es `welcome`, o `refused` con la lista de lo que falta: `["execution/1:archive", "human/1"]`. Quien ofrece `execution` ofrece también `machines`, aunque sea con una sola máquina fija: así la máquina de una sesión es siempre de quien la abre. Cuentan solo los puertos que declaró **y** que la configuración le permite. `welcome` le dice qué nombre le da la configuración, y ese es el que va en sus `Ref`. El que trae `hello` es solo para mostrar.
 
 Lo que rompe sube el primer número de la versión, solo en ese puerto. Lo que se agrega sube el segundo, y se actualiza primero el host: un adaptador más nuevo que él no entra.
 
@@ -92,11 +92,28 @@ Los mensajes se pierden, se repiten y llegan en cualquier orden. Esto hace un ad
 - **Un `none` se anota,** y ese comando no empieza nunca más. Si no era el primer intento, no poder ahora es `unknown`, no `none`.
 - **El mismo id con otro contenido lo rechaza el adaptador.** No puede confiar en que lo note el servicio: alguno ignora el cambio y contesta como si nada.
 - **De a uno por comando.** Mira y anota en un solo paso. Si todavía está en eso, contesta al terminar.
-- **Los que solo miran** (`turn.inspect`, `machines.observe`, `issue.read`, `change.read`, `branch.read`) se hacen de nuevo cada vez.
+- **De a uno por turno.** Enviar, mirar y cancelar el mismo turno de una sesión no se cruzan. Si no, una mirada podría leer que el envío no está, el envío empezar, y la mirada anotar que ya no entra.
+- **Los que miran** (`machines.observe`, `issue.read`, `change.read`, `branch.read`) se hacen de nuevo cada vez. `turn.inspect` también, pero con memoria puede dejar algo anotado: que ese envío ya no entra.
 
 Cada celda, para cada comando, tiene su caso en [`entregas.ndjson`](casos/entregas.ndjson). Si llegan un `done` y un `none` del mismo comando, alguien mintió: vale el `done`, en cualquier orden, y se avisa.
 
 **Un cambio posterior puede deshacerse.** Un label, un «pasar a lista» o un check que quedó demorado puede entrar después de otro más nuevo sobre lo mismo. El contrato no lo evita: por eso se vuelve a leer antes de decidir.
+
+## Lo que nadie preguntó
+
+Algunos eventos no contestan un comando. Se sellan con la época vigente al **entregarlos**, no con la de cuando pasó la cosa: si cambió el host, el mismo `event_id` se entrega de nuevo. Todo dato que no se puede volver a mirar se puede volver a pedir:
+
+| Si se pierde | Cómo se recupera |
+|---|---|
+| `turn.changed` | Se mira el turno con `turn.inspect` |
+| `human.answered` | El adaptador la guarda y la repite hasta que el host acusa recibo (`received`) o la pregunta se cierra. Y repetir `human.ask` la trae: la pregunta sigue abierta hasta que la contesten o se retire |
+| `limits.seen` | No hace falta: vale el último, y el adaptador lo cuenta otra vez después de cada `welcome` |
+| `clock.tick` | No hace falta: viene otro |
+| `trigger.fired` | Con `keep`, el adaptador lo guarda y lo repite hasta el acuse. Sin `keep` se puede perder, y un workflow que no lo tolera lo exige en el saludo |
+
+El host acusa recibo después de anotar, también si la respuesta no vale: repetirla no cambiaría nada, y la pregunta sigue abierta. Un acuse de un host viejo no cuenta.
+
+## Cómo está un turno, y qué libera la máquina
 
 **Cómo está un turno** tiene una sola respuesta para cada situación:
 
@@ -114,13 +131,18 @@ Cada celda, para cada comando, tiene su caso en [`entregas.ndjson`](casos/entreg
 
 Que no corra un turno no dice que no quede un **proceso** suelto. Eso solo lo promete un adaptador que declara `cage`. Sin eso, cuánto esperar es política, y no está acá.
 
-**Cancelar con un crear en duda.** Si crear es `inert`, alcanza con no esperarlo más: si la sesión aparece, da `lost` y se limpia. Si no, se repite hasta conocerla, y se archiva.
+**Cancelar con un crear en duda.** Todavía no hay sesión aceptada:
+
+- si crear es `inert`, la reserva se suelta en el momento y no se lo espera más. Si la sesión aparece, da `lost` y se limpia: sin un envío no hace nada;
+- si es `idempotent`, puede estar trabajando. Se repite hasta conocer la sesión, y se archiva. Recién ahí se libera la máquina.
 
 ## Quién puede qué
 
 Nadie dice quién es: lo pone el host. La época vigente, los puertos permitidos y qué sesión es de qué intento también los sabe él, y no los toma de un mensaje.
 
 Un adaptador solo puede mandar eventos de los puertos que declaró y tiene permitidos, sobre sesiones y máquinas suyas, y contestar comandos que se le mandaron a él. No puede anunciar un turno de otro intento. Tampoco dar un dato que no declaró que sabe dar: eso va en `null`.
+
+Si un agente contesta una pregunta, el adaptador dice en qué sesión corre, y el host decide si es un intento suyo. De un agente que no corre en ese adaptador no lo puede saber, y no vale.
 
 Los clientes piden por otro canal, con otro tipo de mensaje.
 
@@ -162,4 +184,4 @@ node factory/ci/blood.mjs formal              # el modelo de las entregas
 
 Cada línea de `casos/` es un caso: qué se comprueba (`check`), lo que ya se sabe (`given`), el mensaje y qué tiene que dar (`gives`). Un caso nuevo corre en los dos lenguajes sin tocar código.
 
-[`delivery_tests.blood`](../factory/delivery_tests.blood) explora un comando y su cancelación en dos turnos, con dos hosts, un adaptador que se corta mientras su pedido sigue vivo, y una red que pierde, repite y desordena. Usa las mismas reglas: si una se rompe, muestra los pasos.
+[`delivery_tests.blood`](../factory/delivery_tests.blood) explora un comando y su cancelación en dos turnos, con dos hosts, un adaptador que se corta mientras su pedido sigue vivo, y una red que pierde, repite y desordena. Decide con las mismas reglas de envío, reacción y cierre: si una de esas se rompe, muestra los pasos. Las contradicciones, las respuestas tardías, las épocas de los eventos y los acuses los cubren los casos, no el modelo.

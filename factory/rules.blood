@@ -62,6 +62,7 @@ pub fn Hello.offers(h: Hello) -> Vec<str> {
         if CommandName.SessionCreate.repeatable(f.create, f.submit_idempotent) && CommandName.TurnSubmit.repeatable(f.create, f.submit_idempotent) {
             execution.push("repeats")
         }
+        if f.separate_user { execution.push("separate_user") }
     }
     let known: Vec<str> = ["facts"]
     offer(mut has, .Execution, ports.execution, execution)
@@ -106,8 +107,13 @@ pub fn greet(hello: Hello, terms: Terms) -> ToAdapter {
     // Sin la época donde la vean todos, un host viejo sigue mandando.
     let changes: [PortName; 4] = [.Execution, .Scm, .Checks, .Human]
     if terms.real { for i in 0..4 { if has.contains(changes[i].word()) { all.push("${changes[i].word()}:shared_epoch") } } }
-    // De un `unknown` se sale repitiendo, y una cancelación en duda se cierra archivando. Si no, queda para una persona.
-    if terms.real && has.contains("execution/1") { all.push("execution/1:repeats"); all.push("execution/1:archive") }
+    if has.contains("execution/1") {
+        // La máquina de una sesión la nombra quien la abre.
+        all.push("machines/1")
+        // De un `unknown` se sale repitiendo, y una cancelación en duda se cierra archivando. Si no, queda para una
+        // persona. Y un agente con el usuario del host puede escribirle lo que quiera.
+        if terms.real { all.push("execution/1:repeats"); all.push("execution/1:archive"); all.push("execution/1:separate_user") }
+    }
     let missing: Vec<Id> = []
     for need in all {
         let id = Id { text: need.clone() }
@@ -214,7 +220,7 @@ pub struct Receiver {
 pub enum Reaction {
     /// Hacerlo, y contestar con lo que dé. `none` solo si es la primera vez, y con memoria; si no, `unknown`.
     Start {},
-    /// Contestar otra vez el resultado anotado.
+    /// Contestar otra vez el resultado anotado; de una pregunta, también la respuesta, si ya la hay.
     Repeat {},
     /// Buscar cómo salió, sin volver a hacerlo. Si no aparece, `unknown`.
     Look {},
@@ -232,15 +238,18 @@ priv fn Command.never(c: Command, adapter: str, offers: Vec<str>) -> Option<Refu
     if c.names_only(adapter) { .None } else { .Some(.Invalid) }
 }
 
+priv fn epoch_of(epochs: Vec<Epoch>, factory: Id) -> u64 {
+    for each in epochs { if each.factory == factory { return each.epoch } }
+    0
+}
+
 /// Qué hace un adaptador con un comando. Mira y anota en un solo paso, justo antes de empezar, y de a uno por
-/// comando. Los mensajes pueden llegar repetidos y en cualquier orden. `None`: no era un comando.
+/// comando. Enviar, mirar y cancelar un mismo turno también van de a uno: mirarlo puede cerrarlo. Los mensajes pueden llegar repetidos y en cualquier orden. `None`: no era un comando.
 pub fn react(me: Receiver, message: ToAdapter) -> Option<Reaction> {
     let .Command { factory, command_id, host_epoch, expires_at_ms, command, .. } = message else { return .None }
     let never = command.never(me.adapter, me.offers)
-    let epoch: u64 = 0
-    for each in me.epochs { if each.factory == factory { epoch = each.epoch; break } }
     // Una entrega vieja no se empieza. No dice nada de lo que pasó con las otras.
-    let old = host_epoch < epoch || me.now_ms >= expires_at_ms
+    let old = host_epoch < epoch_of(me.epochs, factory) || me.now_ms >= expires_at_ms
     let shut = false
     if command is .TurnSubmit { session, turn, .. } { for each in me.shut { if each.session == session && each.turn == turn.n { shut = true } } }
     let first: Reaction = if never is .Some(why) { .None { why } }
@@ -288,7 +297,8 @@ pub struct Sent {
     pub sha256: str,
     /// Lo que ya contestó. Un `unknown` no se anota: no cierra nada.
     pub result: Option<Outcome>,
-    /// Ya no se espera: se retiró, o se canceló la orden.
+    /// Ya no se espera: se retiró, o se canceló la orden. Un crear idempotente no se deja al cancelar: se repite hasta
+    /// conocer la sesión, y se archiva.
     pub dropped: bool,
     pub about: Option<About>,
     pub question: Option<Question>,
@@ -308,7 +318,9 @@ pub fn may_send(noted: Noted, message: ToAdapter) -> MaySend {
     let .Some(at) = noted.sent.find_index { each => each.command_id == command_id } else { return .Unnoted }
     let sent = noted.sent[at]
     if sent.adapter != noted.adapter || sent.sha256 != fingerprint(command) { return .Conflict }
-    if sent.dropped || sent.result.is_some() { return .Closed }
+    // Una pregunta sigue abierta hasta que la contesten: que haya llegado no alcanza.
+    let open = sent.result == .Some(.Done) && sent.question is .Some(question) && !question.answered
+    if sent.dropped || (sent.result.is_some() && !open) { return .Closed }
     match command.never(noted.adapter.text, noted.offers) { .None => .Ok, .Some(.Unsupported) => .Unsupported, .Some(_) => .Invalid }
 }
 
@@ -410,7 +422,7 @@ priv fn Event.answer(e: Event) -> Option<Answer> {
 /// Si todo lo que un evento dice que es de `adapter` lo es.
 priv fn Event.names_only(e: Event, adapter: Id) -> bool {
     match e {
-        .TurnChanged { session, .. } => session.adapter == adapter,
+        .TurnChanged { session, .. } | .HumanAnswered { by: .Agent { session }, .. } => session.adapter == adapter,
         .SessionCreated { result: .Done { value }, .. } => value.session.adapter == adapter,
         .MachinesObserved { result: .Done { value }, .. } => {
             for machine in value.machines {
@@ -456,7 +468,7 @@ priv fn TurnState.claims_more(s: TurnState, has: Vec<str>) -> bool {
     }
 }
 
-/// Una sesión que se aceptó, de qué intento es y cuál es su turno en curso: el último que se anotó para mandar, o 0.
+/// Una sesión que se aceptó, también si ya terminó, de qué intento es y cuál es su turno en curso: el último que se anotó para mandar, o 0.
 @derive(Eq, Hash, Show, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Session { pub session: Ref, pub attempt: Id, pub turn: u64 }
@@ -472,6 +484,8 @@ pub struct Known {
     pub allowed: Vec<PortName>,
     /// La vigente.
     pub epoch: u64,
+    /// Los `event_id` que ya le aceptó.
+    pub heard: Vec<Id>,
     pub sent: Vec<Sent>,
     pub sessions: Vec<Session>,
 }
@@ -503,12 +517,13 @@ priv fn CommandName.is_effect(name: CommandName) -> bool {
 
 /// Lo que mira el host, y otra vez el núcleo, antes de creerle a un evento.
 pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
-    let .Event { adapter, told: .Event { factory, host_epoch, event, .. }, .. } = sealed else { return .Unasked }
+    let .Event { adapter, told: .Event { factory, event_id, host_epoch, event, .. }, .. } = sealed else { return .Unasked }
     let has = permitted(known.offers, known.allowed)
     if !has.contains(event.port().word()) { return .WrongPort }
     if factory != known.factory { return .OtherFactory }
     if host_epoch < known.epoch { return .StaleEpoch }
     if host_epoch > known.epoch { return .FutureEpoch }
+    if known.heard.contains(event_id) { return .Late }
     if !event.names_only(adapter) { return .ForeignRef }
     if event.claims_more(has) { return .Undeclared }
     if event is .TurnChanged { attempt, turn, session, state } {
@@ -526,7 +541,15 @@ pub fn accept_event(known: Known, sealed: Sealed) -> Verdict {
         if question.question_id != question_id { return .Unasked }
         if sent.dropped || question.answered { return .Late }
         if question.kind.only_person() && !has.contains("human/1:grant") { return .Undeclared }
-        if !question.kind.may(by.kind) { return .NotAllowed }
+        let who: ActorKind = match by {
+            .Person { .. } => .Person,
+            .Agent { session } => {
+                // De un agente que no corre en este adaptador, no se sabe si es un intento propio.
+                if !has.contains("execution/1") { return .NotAllowed }
+                if known.session(session).is_some() { .Attempt } else { .Agent }
+            },
+        }
+        if !question.kind.may(who) { return .NotAllowed }
         if option is .Some(picked) && !question.options.contains(picked) { return .NotAnOption }
         // Dijo que la pregunta no llegó, y la contestaron.
         return if sent.result == .Some(.None) { .Contradicts } else { .Ok }
@@ -592,4 +615,18 @@ priv fn TurnState.ends(s: TurnState, known: Known) -> bool {
         .Absent {} => known.offers.contains("execution/1:remembers"),
         .Queued {} | .Running {} | .Shared { .. } | .Unreachable { .. } => false,
     }
+}
+
+/// Si el host acusa recibo de ese evento, una vez que lo anotó. Solo de los que no se pueden volver a mirar, y también si
+/// no lo aceptó: repetirlo no cambiaría nada. Si la época no es la suya, no: el adaptador lo tiene que entregar de nuevo.
+pub fn acknowledges(known: Known, sealed: Sealed) -> bool {
+    let .Event { told: .Event { event, .. }, .. } = sealed else { return false }
+    if !(event is .HumanAnswered { .. } | .TriggerFired { .. }) { return false }
+    match accept_event(known, sealed) { .WrongPort | .OtherFactory | .StaleEpoch | .FutureEpoch => false, _ => true }
+}
+
+/// Si un adaptador puede olvidar el evento que ese mensaje nombra. El acuse de un host viejo no vale.
+pub fn may_forget(epochs: Vec<Epoch>, message: ToAdapter) -> bool {
+    let .Received { factory, host_epoch, .. } = message else { return false }
+    host_epoch >= epoch_of(epochs, factory)
 }
