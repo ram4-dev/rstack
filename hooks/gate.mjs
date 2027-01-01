@@ -57,11 +57,26 @@ export function tampers({tool_name,tool_input}){
  return ['Write','Edit','MultiEdit','NotebookEdit'].includes(tool_name)&&VERDICTS_PATH.test(String(tool_input?.file_path??tool_input?.notebook_path??''));
 }
 
-export function verifierModelViolation({tool_name,tool_input}){
+export function allowsVerifierModel(model, configured = process.env.RSTACK_CLAUDE_VERIFIER_MODELS ?? ''){
+ if(typeof model!=='string')return false;
+ const bedrockPrefix=/^(?:(?:global|us|eu|jp|apac|au)\.)?anthropic\./i;
+ const id=bedrockPrefix.test(model)
+  ?model.replace(bedrockPrefix,'').replace(/:0$/,'').replace(/-v\d+$/,'')
+  :model;
+ if(/^opus$/i.test(model)
+  ||/^claude-opus-\d+(?:-\d+)?(?:-\d{8}|-latest|-(?:low|medium|high|xhigh)(?:-fast)?|-fast)?$/i.test(id)
+  ||/^claude-\d+(?:-\d+)?-opus(?:-\d{8}|-latest)?$/i.test(id))return true;
+ if(!configured.split(',').some(entry=>entry.trim()===model))return false;
+ return /^(?:sonnet|haiku|fable)$/i.test(model)
+  ||/^claude-(?:sonnet|haiku|fable)-\d+(?:-\d+)?(?:-\d{8})?$/i.test(id)
+  ||/^claude-\d+(?:-\d+)?-(?:sonnet|haiku|fable)(?:-\d{8}|-latest)?$/i.test(id);
+}
+
+export function verifierModelViolation({tool_name,tool_input}, configured){
  if(tool_name!=='Agent'&&tool_name!=='Task')return null;
  if(tool_input?.subagent_type!==VERIFIER)return null;
  const model=tool_input?.model;
- return model&&!/opus/i.test(model)?`${VERIFIER} corre solo con Opus. Lanzalo sin el parámetro model (pediste "${model}").`:null;
+ return model&&!allowsVerifierModel(model,configured)?`${VERIFIER} no admite el modelo "${model}" en esta sesión de Claude Code. Lanzalo sin model para usar el predeterminado, o seleccioná un modelo autorizado.`:null;
 }
 
 // The verdict is the last two non-empty lines: "VEREDICTO: PASS|FAIL" and "HEAD: <sha>".
@@ -81,7 +96,7 @@ export function modelsFrom(transcript){
  return [...models];
 }
 
-export const allOpus=models=>models.length>0&&models.every(model=>/opus/i.test(model));
+export const approvedVerifierModels=(models,configured)=>models.length>0&&models.every(model=>allowsVerifierModel(model,configured));
 
 // receipts: verdicts recorded for this sha, oldest first.
 export function decide(receipts,sha){

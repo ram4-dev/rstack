@@ -269,7 +269,7 @@
 <text x="1238" y="693" font-size="12" font-weight="700" class="hk">PreToolUse</text>
 <text x="1238" y="711" font-size="12" class="t">Niega lanzar rstack:verifier</text>
 <text x="1238" y="727" font-size="12" class="t">como subagente con un modelo</text>
-<text x="1238" y="743" font-size="12" class="t">que no sea Opus.</text>
+<text x="1238" y="743" font-size="12" class="t">fuera de la política local.</text>
 <text x="1238" y="775" font-size="12" font-weight="700" class="hk">PreToolUse</text>
 <text x="1238" y="793" font-size="12" class="t">Niega escribir a mano en</text>
 <text x="1238" y="809" font-size="12" class="t">.git/rstack/verdicts.</text>
@@ -277,7 +277,7 @@
 <text x="1238" y="859" font-size="12" class="t">Si el verifier corrió como</text>
 <text x="1238" y="875" font-size="12" class="t">subagente, registra su</text>
 <text x="1238" y="891" font-size="12" class="t">veredicto: HEAD revisado,</text>
-<text x="1238" y="907" font-size="12" class="t">árbol limpio, todo Opus.</text>
+<text x="1238" y="907" font-size="12" class="t">árbol limpio, modelo admitido.</text>
 <text x="1238" y="939" font-size="12" font-weight="700" class="hk">Stop</text>
 <text x="1238" y="957" font-size="12" class="t">Frena una vez el cierre si la</text>
 <text x="1238" y="973" font-size="12" class="t">PR está abierta fuera de</text>

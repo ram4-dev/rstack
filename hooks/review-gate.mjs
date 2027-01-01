@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Claude Code hook: from an issue-worker branch, a PR is only opened as a draft. Marking it for review or merging
-// it needs a PASS of rstack:verifier, running on Opus in this checkout, on the current HEAD.
+// it needs a PASS of rstack:verifier, running on an approved model in this checkout, on the current HEAD.
 // Modes: pre (PreToolUse), record (SubagentStop), stop (Stop). Rules live in gate.mjs.
 import {execFileSync} from 'node:child_process';
 import {appendFileSync,mkdirSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {VERIFIER,allOpus,decide,gatedAction,isWorkerBranch,issueFromBranch,modelsFrom,parseVerdict,tampers,verifierModelViolation,OPEN} from './gate.mjs';
+import {VERIFIER,approvedVerifierModels,decide,gatedAction,isWorkerBranch,issueFromBranch,modelsFrom,parseVerdict,tampers,verifierModelViolation,OPEN} from './gate.mjs';
 import {aelAcceptance,decideAel} from './ael.mjs';
 import {verifyReceipt} from './spec-sign.mjs';
 
@@ -58,12 +58,12 @@ if(mode==='record'&&input.agent_type===VERIFIER){
   let transcript='';
   try{transcript=readFileSync(input.agent_transcript_path,'utf8');}catch{}
   const models=modelsFrom(transcript);
-  if(allOpus(models)){
+  if(approvedVerifierModels(models)){
    const dir=verdictsDir();
    mkdirSync(dir,{recursive:true});
    appendFileSync(join(dir,`${sha}.jsonl`),JSON.stringify({sha,verdict:parsed.verdict,models,agent:input.agent_id,at:new Date().toISOString()})+'\n');
   }
-  // Not on Opus: nothing is recorded, and the gate explains it on the next gated call.
+  else retry('No se pudo comprobar que el verifier usó un modelo autorizado en la sesión de Claude Code.');
  }
 }
 
