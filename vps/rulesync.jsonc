@@ -31,7 +31,7 @@
       "how", "interrogate", "issue-worker", "ketchup",
       "maintain-formal-verification-skill", "maintain-verification-skill", "no-comments", "no-prose",
       "poteto-mode", "setup-pstack", "show-me-your-work", "statechart",
-      "swarm", "tdd", "technical-writing", "typescript-best-practices",
+      "swarm", "t3-model", "tdd", "technical-writing", "typescript-best-practices",
       "unslop", "vault-env", "why"
       ]
     }

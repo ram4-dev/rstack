@@ -19,7 +19,7 @@ Describe lo que hay hoy, con los plugins Collies (`ram4.captains`) 0.23.0, `ram4
 
 | Campo de `start` | Qué lleva |
 |---|---|
-| `role` | `worker`, `verifier`, `validation` o `architect`. El auditor de UI abre con `role: "verifier"`, el mismo modelo que el verifier. El Architect no ocupa lugar. |
+| `role` | `worker`, `verifier`, `validation` o `architect`. El auditor de UI abre con `role: "verifier"`, el modelo del rol `ui-auditor` (hereda el de `verifier` por defecto). El Architect no ocupa lugar. |
 | `repo`, `complexity` | `owner/nombre` y `low`, `medium` o `high`: con eso se aplica `repos` de la config. |
 | `workerMachine` | Para un verifier o un auditor de UI, la máquina donde corrió su worker: `placed` la dijo al abrirlo. Anotala. |
 | `issue` | Un número de tu registro o `"owner/repo#n"`. En GitHub, `start` no cambia nada: los labels los ponés vos. |
@@ -31,9 +31,11 @@ Describe lo que hay hoy, con los plugins Collies (`ram4.captains`) 0.23.0, `ram4
 - **Sin lugar.** `start` responde `queued` y la sesión se abre sola cuando hay máquina. Te llega un mensaje al abrirse, o si cayó de la cola: venció la espera, ninguna máquina la admite ya, o una persona la canceló. `list_waiting` muestra las que esperan y `cancel_waiting` saca una. Si ninguna regla la deja, `start` la rechaza con el motivo. Qué hacer en cada caso, según el rol, está en [Si la sesión no se abre](../../skills/issue-dispatch/SKILL.md#si-la-sesión-no-se-abre).
 - **Auditoría de UI.** Abrí el verifier y el auditor de UI a la vez. Pedí primero el verifier: si hay lugar para una sola sesión, el auditor queda en cola y se abre después, con el mismo HEAD.
 - **El encargo** dice qué clonar, en qué rama o HEAD pararse y qué archivos de rstack leer, porque la carpeta empieza vacía. Si el repo tiene `.rstack/machine-setup.sh`, pedile que lo corra antes si en esa máquina todavía no corrió.
-- **El modelo** de `config/models.json` va con el proveedor que lo ofrezca en este Pi. Si no lo tiene ninguno, la sesión [no se abre](../../skills/issue-dispatch/SKILL.md#si-la-sesión-no-se-abre) y se lo decís al dueño.
+- **El modelo** resuelto con `model.mjs --harness pi-roam` va con el proveedor que publique ese ID en este Pi. Confirmá el ID y el nivel en el selector del host antes de configurar un perfil. Si no lo tiene ninguno, la sesión [no se abre](../../skills/issue-dispatch/SKILL.md#si-la-sesión-no-se-abre) y se lo decís al dueño.
 
 Al arrancar, mirá `file` en la respuesta de `ram4__balancer__sessions__machines`: dice si la config está, si es válida y qué nombres no coinciden con ninguna máquina. Reemplaza a `dispatch-config.mjs --check` cuando no estás en el equipo donde corre Pi.
+
+Para comprobar DeepSeek, Opus o Gemini en un host nuevo, consultá los IDs y niveles de su conexión y [validá la selección](../models.md). Para DeepSeek, declarales a los perfiles Flash y Pro el ID que realmente anuncia tu Pi. Al terminar un turno cotejá el modelo efectivo con el que pidió el Captain.
 
 ## Despertar por hora
 

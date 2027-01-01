@@ -185,7 +185,7 @@
 <text x="215" y="1078" text-anchor="middle" font-size="13" font-weight="400" class="t">el worker informa</text>
 <text x="215" y="1095" text-anchor="middle" font-size="13" font-weight="400" class="t">el HEAD y termina</text>
 <rect x="330" y="1150" width="240" height="95" rx="10" class="b rs"/>
-<text x="450.0" y="1177" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:ui-auditor · Opus</text>
+<text x="450.0" y="1177" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:ui-auditor</text>
 <text x="450.0" y="1194" text-anchor="middle" font-size="13" font-weight="400" class="t">solo si la PR toca UI</text>
 <text x="450.0" y="1211" text-anchor="middle" font-size="13" font-weight="400" class="t">en paralelo, mismo HEAD</text>
 <text x="450.0" y="1228" text-anchor="middle" font-size="13" font-weight="400" class="t">hasta 15 hallazgos + HEAD</text>
@@ -198,7 +198,7 @@
 <text x="270" y="1189" text-anchor="middle" font-size="12" class="lbl">si toca UI</text>
 <polyline points="290,1073 330,1073" class="a" marker-end="url(#m)"/>
 <rect x="330" y="1025" width="240" height="96" rx="10" class="b rs"/>
-<text x="450.0" y="1052" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:verifier · Opus</text>
+<text x="450.0" y="1052" text-anchor="middle" font-size="13" font-weight="700" class="t">rstack:verifier</text>
 <text x="450.0" y="1069" text-anchor="middle" font-size="13" font-weight="400" class="t">sesión aparte, contexto limpio</text>
 <text x="450.0" y="1086" text-anchor="middle" font-size="13" font-weight="400" class="t">intenta romper cada criterio</text>
 <text x="450.0" y="1103" text-anchor="middle" font-size="13" font-weight="400" class="t">VEREDICTO + HEAD</text>

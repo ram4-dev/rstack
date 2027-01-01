@@ -10,5 +10,218 @@
   "architect": {
     "model_id": "anthropic/claude-opus-5-5",
     "reasoning_mode": "high"
+  },
+  "profiles": {
+    "deepseek-flash": {
+      "targets": {
+        "capy": "deepseek/deepseek-v4.1-flash-1214"
+      }
+    },
+    "deepseek-pro": {
+      "targets": {
+        "capy": "deepseek/deepseek-v4-pro"
+      }
+    },
+    "haiku": {
+      "model_id": "claude-haiku-5-5",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "roles": {
+        "implementation": "low",
+        "verifier": "medium",
+        "architect": "medium"
+      },
+      "targets": {
+        "capy": "anthropic/claude-haiku-5-5",
+        "pi-roam": "anthropic/claude-haiku-5-5",
+        "t3-code": {
+          "model_id": "claude-haiku-5-5",
+          "driver_kind": "claudeAgent"
+        }
+      }
+    },
+    "sonnet": {
+      "model_id": "claude-sonnet-5-6",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "roles": {
+        "implementation": "medium",
+        "verifier": "high",
+        "architect": "high"
+      },
+      "targets": {
+        "capy": "anthropic/claude-sonnet-5-6",
+        "pi-roam": "anthropic/claude-sonnet-5-6",
+        "t3-code": {
+          "model_id": "claude-sonnet-5-6",
+          "driver_kind": "claudeAgent"
+        }
+      }
+    },
+    "opus": {
+      "model_id": "claude-opus-5-5",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "roles": {
+        "implementation": "high",
+        "verifier": "high",
+        "architect": "high"
+      },
+      "targets": {
+        "capy": "anthropic/claude-opus-5-5",
+        "pi-roam": "anthropic/claude-opus-5-5",
+        "t3-code": {
+          "model_id": "claude-opus-5-5",
+          "driver_kind": "claudeAgent",
+          "by_driver": {
+            "antigravity": {
+              "model_id": "claude-opus-5-5",
+              "reasoning_modes": ["low", "medium", "high"]
+            }
+          }
+        }
+      }
+    },
+    "opus-5-6": {
+      "model_id": "claude-opus-5-6",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "roles": {
+        "implementation": "high",
+        "verifier": "high",
+        "architect": "high"
+      },
+      "targets": {
+        "capy": "anthropic/claude-opus-5-6",
+        "pi-roam": "anthropic/claude-opus-5-6",
+        "t3-code": {
+          "model_id": "claude-opus-5-6",
+          "driver_kind": "claudeAgent"
+        }
+      }
+    },
+    "fable": {
+      "model_id": "claude-fable-5-2",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "roles": {
+        "implementation": "high",
+        "verifier": "xhigh",
+        "architect": "xhigh"
+      },
+      "targets": {
+        "capy": {
+          "model_id": "anthropic/claude-fable-5-2",
+          "roles": {
+            "implementation": "high",
+            "verifier": "high",
+            "architect": "high"
+          }
+        },
+        "pi-roam": "anthropic/claude-fable-5-2",
+        "t3-code": {
+          "model_id": "claude-fable-5-2",
+          "driver_kind": "claudeAgent"
+        }
+      }
+    },
+    "helium": {
+      "model_id": "gemini-helium",
+      "reasoning_modes": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "roles": {
+        "implementation": "low",
+        "verifier": "medium",
+        "architect": "medium"
+      },
+      "targets": {
+        "capy": "google/gemini-helium",
+        "pi-roam": "google/gemini-helium",
+        "t3-code": {
+          "model_id": "gemini-helium",
+          "driver_kind": "antigravity"
+        }
+      }
+    },
+    "neon": {
+      "model_id": "gemini-4-neon",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "roles": {
+        "implementation": "xhigh",
+        "verifier": "xhigh",
+        "architect": "xhigh"
+      },
+      "targets": {
+        "capy": {
+          "model_id": "google/gemini-4-neon",
+          "roles": {
+            "implementation": "high",
+            "verifier": "high",
+            "architect": "high"
+          }
+        },
+        "pi-roam": "google/gemini-4-neon",
+        "t3-code": {
+          "model_id": "gemini-4-neon",
+          "driver_kind": "antigravity"
+        }
+      }
+    },
+    "carbon": {
+      "model_id": "gemini-4-carbon",
+      "reasoning_modes": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "roles": {
+        "implementation": "high",
+        "verifier": "high",
+        "architect": "high"
+      },
+      "targets": {
+        "capy": "google/gemini-4-carbon",
+        "pi-roam": "google/gemini-4-carbon",
+        "t3-code": {
+          "model_id": "gemini-4-carbon",
+          "driver_kind": "antigravity"
+        }
+      }
+    }
   }
 }

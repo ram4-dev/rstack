@@ -1,0 +1,9 @@
+{
+  "role_profiles": {
+    "implementation": "helium",
+    "verifier": "neon",
+    "ui-auditor": "neon",
+    "architect": "opus-5-6",
+    "captain": "neon"
+  }
+}

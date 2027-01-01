@@ -4,7 +4,7 @@ Cómo se hace en Capy cada [operación del Captain](../../skills/captain/SKILL.m
 
 | Operación | En Capy |
 |---|---|
-| Abrir | `tools.thread.create`, con `machine` = el dispositivo elegido, el modelo y el encargo. `model_id` va tal cual; `reasoning_mode`, solo si no es `null`. |
+| Abrir | `tools.thread.create`, con `machine` = el dispositivo elegido, el modelo y el encargo. Usá el resultado de `model.mjs --harness capy`. Pasá `model_id` tal cual y `reasoning_mode` cuando tenga valor. |
 | Decir | `tools.message.agent`, con `to` = el id o código del thread. Uno frenado por un límite necesita además `model.model_id` y `reasoning_mode`, iguales a los que tenía. No está comprobado si a un thread que trabaja le entra en ese turno o al terminar: si [cambia el encargo](../../skills/issue-dispatch/SKILL.md#fallos), mirá con `tools.thread.get` que lo haya tomado. |
 | Leer | `tools.thread.get`; la tripulación y sus pedidos abiertos, con `tools.captain.get`. |
 | Contar | `tools.thread.list` con scope `all`: los threads `working` y `waiting` de cada dispositivo. No cuentes el que se llama `Architect · <proyecto>`. |
@@ -12,6 +12,10 @@ Cómo se hace en Capy cada [operación del Captain](../../skills/captain/SKILL.m
 | Despertar | `tools.capy.subscribe` para un label de GitHub, `wait` para una hora (hasta 7 días). Los mensajes de la tripulación te despiertan solos. |
 | Preguntar | `an ask … --wake capy:<tu thread>`, con la identidad `captain-<proyecto>`. Las respuestas, con `an answers`. |
 | Guardar | Tu Drive: `AGENTS.md` (reglas), `CREW.md` (tripulación) y `PROJECT.md` (ficha). |
+
+## Comprobar un modelo
+
+Resolvé la elección de rol con [el selector](../models.md) y cruzá el resultado con el catálogo de la conexión de Capy. Pasá el ID exacto y, cuando esté definido, `reasoningMode`. Registrá el modelo efectivo de un turno terminado para comprobar la conexión. DeepSeek Flash y Pro tienen perfiles optativos de Capy. El ID histórico de una conexión personalizada sigue siendo válido donde esa conexión lo ofrece.
 
 ## Al arrancar
 

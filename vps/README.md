@@ -12,6 +12,8 @@ No trae:
 - `captain`, `issue-dispatch`, `plan-issues`, `reframe`, `sharpen` ni `in-your-own-words`: son del Captain, que vive en [su propia máquina](../README.md#dónde-corre-cada-rol) y las lee del plugin o de un checkout de rstack;
 - las skills de autoría de pstack (`automate-me`, `reflect`, `poteto-help`, `recall`, `teach`…), que son para una persona en su máquina, no para una sesión desatendida.
 
+La [selección por rol](../docs/models.md) se aplica en el Captain al despachar. Las skills instaladas en cada máquina usan los modelos y las credenciales del cliente de esa sesión.
+
 ## Cómo lo consume una VPS
 
 Una máquina no mantiene nada: `~/.aiglobal/rulesync.jsonc` se baja de [`rulesync.jsonc`](rulesync.jsonc) del canal en cada corrida del sync. Agregar o sacar una skill es un cambio acá, en un PR, y llega sola.

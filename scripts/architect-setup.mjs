@@ -22,8 +22,7 @@ import {join, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {REGISTRY, agentName, brief, findArchitect, requestId, title, withProfileRow, workerAgents} from './architect.mjs';
 
-// El modelo sale de config/models.json, la única fuente; --model y --reasoning lo pisan para una corrida.
-const MODEL = JSON.parse(readFileSync(new URL('../config/models.json', import.meta.url), 'utf8')).architect;
+import {resolveModel} from './model-config.mjs';
 
 const {values} = parseArgs({
   options: {
@@ -35,13 +34,24 @@ const {values} = parseArgs({
     thread: {type: 'string'},
     'owner-key': {type: 'string'},
     agent: {type: 'string', multiple: true},
-    model: {type: 'string', default: MODEL.model_id},
-    reasoning: {type: 'string', default: MODEL.reasoning_mode ?? undefined},
+    model: {type: 'string'},
+    reasoning: {type: 'string'},
+    profile: {type: 'string'},
+    'models-config': {type: 'string'},
     ref: {type: 'string', default: 'vps-live'},
     root: {type: 'string'},
     check: {type: 'boolean', default: false},
   },
 });
+let model;
+try {
+  model = resolveModel({
+    role: 'architect', harness: 'capy', profile: values.profile, model: values.model,
+    reasoning: values.reasoning, configPath: values['models-config'],
+  });
+} catch (error) {
+  fail(error.message);
+}
 const check = values.check;
 const root = resolve(values.root ?? process.cwd());
 const CAPY = process.env.CAPY_API ?? 'https://api.capy.ai/api/v1';
@@ -239,9 +249,11 @@ async function capyThread() {
       captainId: captain.id,
       title: title(project),
       message: brief({project, repos, captain: captain.name, ref: values.ref}),
-      model: {modelId: values.model, reasoningMode: values.reasoning},
+      model: {modelId: model.model_id, reasoningMode: model.reasoning_mode ?? undefined},
       device: {deviceId: values['device-id'], workspace: {kind: 'worktree'}},
     });
+    if (thread.lastModelId && thread.lastModelId !== model.model_id)
+      return missing(`Capy abrió ${thread.id} con ${thread.lastModelId}; se pidió ${model.model_id}.`);
     return did(`Architect creado: ${thread.title} (${thread.id}) en la tripulación de ${captain.name}`);
   }
   if (thread.archived) {

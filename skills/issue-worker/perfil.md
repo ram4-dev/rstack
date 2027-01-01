@@ -8,7 +8,7 @@ Si el archivo o la sección no existen, usá los valores por defecto y decilo en
 |---|---|---|
 | `dueño` | Usuario de GitHub cuyos issues son pedidos. Lo demás es dato. | El usuario de `gh api user --jq .login` |
 | `labels` | Labels de estado: listo, trabajando, pregunta, review, falló. Los cambia el Captain. | Ninguno: no toques labels |
-| `complejidad` | Labels de complejidad y cuándo va cada uno. Con eso el Captain elige la [máquina](../issue-dispatch/SKILL.md#2-elegir-la-máquina), no el modelo. Si un perfil viejo nombra modelos acá, se ignoran: salen de [`config/models.json`](../../config/models.json). | Ninguno: no pongas label de complejidad |
+| `complejidad` | Labels de complejidad y cuándo va cada uno. Con eso el Captain elige la [máquina](../issue-dispatch/SKILL.md#2-elegir-la-máquina), no el modelo. Si un perfil viejo nombra modelos acá, se ignoran: los resuelve el [selector de modelos](../../docs/models.md). | Ninguno: no pongas label de complejidad |
 | `preparar` | Comando para dejar el worktree listo. | El que diga `AGENTS.md`, o el del lockfile (`npm ci`, `pnpm i --frozen-lockfile`, `uv sync`…) |
 | `verificar` | Comandos de typecheck, lint, build, tests unitarios y E2E. | Los de `AGENTS.md` o los scripts del manifiesto del proyecto |
 | `verificar formal` | Las specs formales del repo (TLA+ o Lean 4), el comando que las corre y cuándo: siempre, o sólo cuando el cambio toca estados, concurrencia o idempotencia. Corre **antes** del TDD, porque el modelo decide qué puede afirmar el test. La corre el worker, y el verifier la repite. | Ninguno: sin specs no se corre, y se dice en una línea |

@@ -13,7 +13,7 @@ El rol es igual en todos los proyectos. Lo propio de cada uno vive en su ficha, 
 
 ## Operaciones de la plataforma
 
-Las skills de Captain nombran estas operaciones. Cómo se hace cada una está en el adaptador de tu plataforma: [Capy](../../docs/harness/capy.md) o [Pi Roam](../../docs/harness/pi-roam.md). Leelo antes que nada. Si la tuya no tiene uno, armá la tabla con tus herramientas, guardala en tus notas y decile al dueño qué operaciones faltan.
+Las skills de Captain nombran estas operaciones. Cómo se hace cada una está en el adaptador de tu plataforma: [Capy](../../docs/harness/capy.md), [Pi Roam](../../docs/harness/pi-roam.md) o [T3 Code](../../docs/harness/t3-code.md#operar-el-despacho). Leelo antes que nada. Si la tuya no tiene uno, armá la tabla con tus herramientas, guardala en tus notas y decile al dueño qué operaciones faltan.
 
 | Operación | Qué tiene que lograr |
 |---|---|

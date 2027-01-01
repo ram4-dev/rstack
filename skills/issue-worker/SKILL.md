@@ -41,7 +41,7 @@ Sin specs declaradas, decilo en una línea y seguí.
 
 ## 3. Resolver con pstack
 
-Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring, Perf issue…) y seguilo como está escrito, con `rstack:poteto-agent` para delegar y la línea de `worker.md` al principio de cada kickoff. Lo único que cambia:
+Elegí el playbook de poteto-mode que corresponda (Feature, Bug fix, Refactoring, Perf issue…) y seguilo como está escrito, con la línea de `worker.md` al principio de cada kickoff. En Claude Code, usá `rstack:poteto-agent`; en otro host usá su agente equivalente con el modelo que eligió el Captain. Lo único que cambia:
 
 - **Condición de salida** (playbook Autonomous run): cada criterio de aceptación del issue verificado en la superficie real, la documentación al día, `verificar` del perfil en verde, `verificar formal` en verde cuando el perfil lo declare, la PR en borrador y su HEAD informado al Captain.
 - **Documentación:** la rama del issue actualiza los README que el cambio deja viejos, aunque el issue no lo pida: el del paquete o módulo que toca y, en el README raíz, la fila de la pieza en la tabla de estado y cualquier frase general que ya no sea cierta («todavía no está», «pendiente»). Va en un commit de la misma rama, antes de informar el HEAD: el verifier lo revisa.
